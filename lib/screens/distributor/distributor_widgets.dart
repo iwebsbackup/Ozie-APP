@@ -3,7 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
-import 'distributor_service.dart';
+import 'service/distributor_service.dart';
 
 const Color kAmber = Color(0xFFB45309);
 

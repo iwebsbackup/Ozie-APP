@@ -229,7 +229,7 @@ class _LoginScreenState extends State<LoginScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Center(child: BrandLogo()),
+            const Center(child: BrandLogo(label: 'Orderezee')),
             const SizedBox(height: 20),
             const Text(
               'Welcome back',
@@ -347,7 +347,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 height: 1.4),
                             children: [
                               const TextSpan(
-                                  text: 'I have read and agree to the Ozie '),
+                                  text: 'I have read and agree to the Orderezee '),
                               TextSpan(
                                 text: 'Terms & Conditions',
                                 recognizer: _termsTap,

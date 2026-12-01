@@ -145,3 +145,39 @@ extension ResponsiveContext on BuildContext {
   double gridTileWidth(int columns, {double pad = 32, double gap = 12}) =>
       (sw - pad - gap * (columns - 1)) / columns;
 }
+
+/// Fluid grid wrapper. Tile count follows the REAL available width, so the
+/// same code gives 2 columns on phones and more on tablets / foldables.
+/// Use it for card grids and for lists that should go multi-column on tablets.
+class ResponsiveGrid extends StatelessWidget {
+  final List<Widget> children;
+
+  /// Narrowest a tile may get before another column is dropped.
+  final double minTile;
+  final int minColumns;
+  final int maxColumns;
+  final double spacing;
+  const ResponsiveGrid({
+    super.key,
+    required this.children,
+    this.minTile = 150,
+    this.minColumns = 1,
+    this.maxColumns = 4,
+    this.spacing = 12,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      final cols = ((c.maxWidth + spacing) / (minTile + spacing))
+          .floor()
+          .clamp(minColumns, maxColumns);
+      final w = (c.maxWidth - spacing * (cols - 1)) / cols;
+      return Wrap(
+        spacing: spacing,
+        runSpacing: spacing,
+        children: [for (final ch in children) SizedBox(width: w, child: ch)],
+      );
+    });
+  }
+}

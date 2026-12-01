@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
-import 'distributor_order_models.dart';
-import 'distributor_service.dart';
+import 'core/distributor_order_models.dart';
+import 'service/distributor_service.dart';
 import 'distributor_widgets.dart';
 import 'order_detail_screen.dart';
 

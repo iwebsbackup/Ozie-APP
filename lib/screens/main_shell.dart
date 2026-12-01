@@ -18,6 +18,7 @@ import 'schemes_screen.dart';
 import 'tabs/home_tab.dart';
 import 'tabs/orders_tab.dart';
 import 'tabs/settings_tab.dart';
+import 'where_is_my_order_screen.dart';
 
 /// App shell after login: top bar (logo + notifications) and bottom menu.
 class MainShell extends StatefulWidget {
@@ -127,6 +128,13 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
+  /// Track pill -> Where is my order screen.
+  void _openTrackOrder() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const WhereIsMyOrderScreen()),
+    );
+  }
+
   void _openBankCard() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const BankCardScreen()),
@@ -196,6 +204,8 @@ class _MainShellState extends State<MainShell> {
     ];
 
     final onOrders = _index == 2;
+    // Settings tab: no bottom nav / pills, back arrow in the app bar instead.
+    final onSettings = _index == 3;
 
     return PopScope(
       canPop: _index == 0,
@@ -220,14 +230,14 @@ class _MainShellState extends State<MainShell> {
                     ? SystemUiOverlayStyle.light
                     : SystemUiOverlayStyle.dark,
                 // Back arrow only on View Orders tab -> goes back to Home.
-                leading: onOrders
+                leading: (onOrders || onSettings)
                     ? IconButton(
                         tooltip: 'Back',
                         icon: Icon(Icons.arrow_back_rounded, color: fg),
                         onPressed: () => setState(() => _index = 0),
                       )
                     : null,
-                titleSpacing: onOrders ? 0 : 16,
+                titleSpacing: (onOrders || onSettings) ? 0 : 16,
                 title: _buildTitle(fg),
                 // Bank card CTA: full label -> "Apply" -> icon, by free space.
                 primaryAction: onOrders
@@ -260,7 +270,9 @@ class _MainShellState extends State<MainShell> {
           ),
           child: IndexedStack(index: _index, children: pages),
         ),
-        bottomNavigationBar: SafeArea(
+        bottomNavigationBar: onSettings
+            ? null
+            : SafeArea(
           // Sides only (cutouts / hinge). Bottom is handled by _navSystemLift
           // so the bar can sit a little lower than the full system inset.
           top: false,
@@ -269,10 +281,79 @@ class _MainShellState extends State<MainShell> {
             padding: EdgeInsets.only(bottom: _navSystemLift(context)),
             child: SizedBox(
           // bar + bump + small bottom gap (system inset comes from SafeArea)
-          height: _NavBarShape.totalHeight + _navBottomGap(context),
+          height: _NavBarShape.totalHeight +
+              _navBottomGap(context) +
+              _NavTopPills.extra,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
+              // Two pill containers just above the nav bar, left and right of
+              // the mic bump. Empty for now (content to be decided).
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: _navBottomGap(context) +
+                    _NavBarShape.barHeight +
+                    _NavTopPills.spacing,
+                height: _NavTopPills.height,
+                child: Center(
+                  child: SizedBox(
+                    width: _navBarWidth(context),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: _NavTopPill(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 10),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'Here is your Order',
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: _NavTopPills.centerGap),
+                        Expanded(
+                          child: _NavTopPill(
+                            onTap: _openTrackOrder,
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 10),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.local_shipping_outlined,
+                                        size: 16, color: AppColors.blue),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Track',
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.blue,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               Positioned(
                 left: 0,
                 right: 0,
@@ -551,4 +632,41 @@ class _NavBarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Sizes of the pill containers above the bottom nav.
+class _NavTopPills {
+  static const double height = 40;
+  static const double spacing = 6; // gap between pills and the nav bar
+  static const double centerGap = 84; // small gap around the mic bump
+  static const double extra = height + spacing;
+}
+
+/// Pill-shaped container shown above the bottom nav (content added later).
+class _NavTopPill extends StatelessWidget {
+  final Widget? child;
+  final VoidCallback? onTap;
+  const _NavTopPill({this.child, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    const radius = BorderRadius.all(Radius.circular(_NavTopPills.height / 2));
+    return Material(
+      color: AppColors.card,
+      elevation: 2,
+      shadowColor: const Color(0x33000000),
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: AppColors.blue.withOpacity(0.35)),
+      ),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: SizedBox(
+          height: _NavTopPills.height,
+          child: Center(child: child),
+        ),
+      ),
+    );
+  }
 }

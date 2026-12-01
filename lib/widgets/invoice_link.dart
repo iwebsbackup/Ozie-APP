@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
 import '../core/retailer_service.dart';
+import '../screens/invoice_webview_screen.dart';
 import 'app_widgets.dart';
 
-/// Tappable invoice number. Opens the invoice in the browser.
+/// Tappable invoice number. Opens the invoice inside the app (WebView).
 ///
 /// Flow (ozie-api):
 ///  1. GET v1/retailer/invoice-link?id=<invoice no>  (login required)
@@ -64,13 +64,13 @@ class _InvoiceLinkState extends State<InvoiceLink> {
           orderId: widget.orderId,
         );
       }
-      final ok = await launchUrl(
-        Uri.parse(link!),
-        mode: LaunchMode.externalApplication,
-      );
-      if (!ok && mounted) {
-        showStatus(context, 'Could not open invoice.', error: true);
-      }
+      // Open inside the app (WebView). The page's own Back button closes
+      // this screen -> user returns to the app, not the website login.
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) =>
+            InvoiceWebViewScreen(invoiceId: widget.invoiceId.trim(), url: link!),
+      ));
     } on ApiException catch (e) {
       // e.g. 409 "Invoice is not generated yet..." / 404 not found
       if (mounted) showStatus(context, e.message, error: true);

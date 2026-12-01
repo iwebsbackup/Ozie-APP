@@ -3,15 +3,17 @@ import 'package:hugeicons/hugeicons.dart';
 
 import '../../core/models.dart';
 import '../../core/push_service.dart';
-import '../../core/router.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/pill_bottom_nav.dart';
 import '../notifications_screen.dart';
 import '../tabs/placeholder_tab.dart';
 import 'distributor_home_tab.dart';
+import 'distributor_reports_tab.dart';
+import 'distributor_settings_tab.dart';
 import 'order_tracking_tab.dart';
 
-/// Distributor app shell: Home | Reports | Voice | Dispatch | Profile.
-/// Home + Dispatch are built. Reports / Voice / Profile show "Coming Soon".
+/// Distributor app shell: Home | Reports | Voice | Dispatch | Settings.
+/// Home, Reports, Dispatch, Settings are built. Voice shows "Coming Soon".
 class DistributorShell extends StatefulWidget {
   final Session session;
   const DistributorShell({super.key, required this.session});
@@ -22,9 +24,16 @@ class DistributorShell extends StatefulWidget {
 
 class _DistributorShellState extends State<DistributorShell> {
   int _index = 0;
+  bool _reportsReady = false; // load Reports only after first open
   final _trackingKey = GlobalKey<OrderTrackingTabState>();
 
-  static const _titles = ['Home', 'Reports', 'Voice', 'Dispatch', 'Profile'];
+  static const _titles = [
+    'Home',
+    'Reports & Analytics',
+    'Voice',
+    'Dispatch',
+    'Settings'
+  ];
 
   @override
   void initState() {
@@ -32,6 +41,14 @@ class _DistributorShellState extends State<DistributorShell> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => PushService.openPendingIfAny(),
     );
+  }
+
+  void _select(int i) {
+    setState(() {
+      if (i == 1) _reportsReady = true;
+      _index = i;
+    });
+    if (i == 3) _trackingKey.currentState?.refresh();
   }
 
   Widget _title() {
@@ -65,15 +82,24 @@ class _DistributorShellState extends State<DistributorShell> {
     final pages = <Widget>[
       DistributorHomeTab(
         session: widget.session,
+        onSelectTab: _select,
         onOpenDispatch: (tab) {
           setState(() => _index = 3);
           _trackingKey.currentState?.setTab(tab);
         },
       ),
-      _comingSoon(Icons.bar_chart_rounded, 'Reports'),
+      _reportsReady || _index == 1
+          ? const DistributorReportsTab()
+          : const SizedBox.shrink(),
       _comingSoon(Icons.mic_none_rounded, 'Voice'),
       OrderTrackingTab(key: _trackingKey),
-      _comingSoon(Icons.person_outline, 'Profile'),
+      DistributorSettingsTab(
+        onSelectTab: _select,
+        onOpenDispatch: () {
+          setState(() => _index = 3);
+          _trackingKey.currentState?.refresh();
+        },
+      ),
     ];
 
     return PopScope(
@@ -83,6 +109,7 @@ class _DistributorShellState extends State<DistributorShell> {
       },
       child: Scaffold(
         backgroundColor: AppColors.bg,
+        extendBody: true, // tab content scrolls behind the glass bottom nav
         appBar: AppBar(
           backgroundColor: AppColors.bg,
           surfaceTintColor: Colors.transparent,
@@ -102,87 +129,55 @@ class _DistributorShellState extends State<DistributorShell> {
                     builder: (_) => const NotificationsScreen()),
               ),
             ),
-            // Profile tab is "coming soon", so keep logout reachable here.
-            IconButton(
-              tooltip: 'Logout',
-              icon: const Icon(Icons.logout, color: AppColors.text),
-              onPressed: () => logoutAndGoToLogin(context),
-            ),
             const SizedBox(width: 4),
           ],
         ),
         body: IndexedStack(index: _index, children: pages),
-        bottomNavigationBar: Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.border),
-            boxShadow: const [
-              BoxShadow(
-                  color: Color(0x14000000), blurRadius: 20, offset: Offset(0, 6)),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: (i) {
-                setState(() => _index = i);
-                if (i == 3) _trackingKey.currentState?.refresh();
-              },
-              backgroundColor: AppColors.card,
-              surfaceTintColor: Colors.transparent,
-              indicatorColor: Colors.transparent,
-              elevation: 0,
-              height: 64,
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              destinations: [
-                const NavigationDestination(
-                  icon: HugeIcon(icon: HugeIcons.strokeRoundedHome03),
-                  selectedIcon: HugeIcon(
-                      icon: HugeIcons.strokeRoundedHome03,
-                      color: AppColors.blue),
-                  label: 'Home',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.bar_chart_rounded),
-                  selectedIcon:
-                      Icon(Icons.bar_chart_rounded, color: AppColors.blue),
-                  label: 'Reports',
-                ),
-                // Centre voice button
-                NavigationDestination(
-                  icon: _voiceIcon(false),
-                  selectedIcon: _voiceIcon(true),
-                  label: 'Voice',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.local_shipping_outlined),
-                  selectedIcon: Icon(Icons.local_shipping, color: AppColors.blue),
-                  label: 'Dispatch',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person, color: AppColors.blue),
-                  label: 'Profile',
-                ),
-              ],
+        bottomNavigationBar: PillBottomNav(
+          onMicTap: () => _select(2),
+          left: [
+            PillNavItem(
+              label: 'Home',
+              selected: _index == 0,
+              onTap: () => _select(0),
+              icon: (c, s) => HugeIcon(
+                  icon: HugeIcons.strokeRoundedHome03, color: c, size: s),
             ),
-          ),
+            PillNavItem(
+              label: 'Reports',
+              selected: _index == 1,
+              onTap: () => _select(1),
+              icon: (c, s) => HugeIcon(
+                  icon: HugeIcons.strokeRoundedChart,
+                  color: c,
+                  size: s,
+                  strokeWidth: 1.5),
+            ),
+          ],
+          right: [
+            PillNavItem(
+              label: 'Dispatch',
+              selected: _index == 3,
+              onTap: () => _select(3),
+              icon: (c, s) => HugeIcon(
+                  icon: HugeIcons.strokeRoundedDeliveryTruck01,
+                  color: c,
+                  size: s,
+                  strokeWidth: 1.5),
+            ),
+            PillNavItem(
+              label: 'Settings',
+              selected: _index == 4,
+              onTap: () => _select(4),
+              icon: (c, s) => HugeIcon(
+                  icon: HugeIcons.strokeRoundedSettings01,
+                  color: c,
+                  size: s,
+                  strokeWidth: 1.5),
+            ),
+          ],
         ),
       ),
     );
   }
-
-  Widget _voiceIcon(bool selected) => Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: selected ? AppColors.blue : AppColors.blue.withOpacity(0.12),
-        ),
-        child: Icon(Icons.mic_rounded,
-            size: 22, color: selected ? Colors.white : AppColors.blue),
-      );
 }

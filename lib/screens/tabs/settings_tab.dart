@@ -321,7 +321,7 @@ class SettingsTab extends StatelessWidget {
     ];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16 + kBottomNavSpace),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       children: [
         _profileHeader(context),
         for (final g in groups) _group(g),

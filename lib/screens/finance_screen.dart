@@ -878,7 +878,7 @@ class _LoanApplicationFormScreenState extends State<LoanApplicationFormScreen> {
                               child: Padding(
                                 padding: EdgeInsets.only(top: 8),
                                 child: Text(
-                                  'I authorize Ozie to share these details with the selected bank for loan processing.',
+                                  'I authorize OrderEzee to share my profile and PII details with their associated bank / finance partners for my loan application processing.',
                                   style: TextStyle(fontSize: 13, color: AppColors.text),
                                 ),
                               ),

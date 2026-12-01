@@ -10,8 +10,8 @@ import 'package:mappls_gl/mappls_gl.dart';
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
 import '../salesman/salesman_models.dart';
-import 'distributor_models.dart';
-import 'distributor_service.dart';
+import 'core/distributor_models.dart';
+import 'service/distributor_service.dart';
 import 'salesman_tracking_screen.dart' show statusColor, statusLabel;
 
 /// One salesman's tracking (same features as web view-reports):

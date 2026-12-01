@@ -6,10 +6,11 @@ import '../core/responsive.dart';
 // (context.sw, context.isTablet, context.gridColumns ...) come with it.
 export '../core/responsive.dart';
 
-/// Visible height of the floating bottom nav (bar 64 + margin 16).
+/// Visible height of the floating bottom nav (bar 64 + margin 16) plus the
+/// pill row above it (40 + 6 gap).
 /// Scroll lists add this to their bottom padding so the last item can
 /// scroll clear of the nav (content scrolls *behind* the glass bar).
-const double kBottomNavSpace = 80;
+const double kBottomNavSpace = 126;
 
 class AppColors {
   static const Color green = Color(0xFF1CB87A);
@@ -194,7 +195,9 @@ class AuthScaffold extends StatelessWidget {
 }
 
 class BrandLogo extends StatelessWidget {
-  const BrandLogo({super.key});
+  final String label;
+
+  const BrandLogo({super.key, this.label = 'Ozie'});
 
   @override
   Widget build(BuildContext context) {
@@ -203,8 +206,8 @@ class BrandLogo extends StatelessWidget {
       children: [
         const AppLogoImage(size: 72, radius: 18),
         const SizedBox(height: 8),
-        const Text(
-          'Ozie',
+        Text(
+          label,
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w600,

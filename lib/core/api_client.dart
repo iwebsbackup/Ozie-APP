@@ -89,11 +89,13 @@ class ApiClient {
     Map<String, dynamic>? query,
     bool auth = true,
     bool form = false,
+    FormData? formData,
     String? tokenOverride,
     Duration? receiveTimeout,
   }) =>
       _send('POST', _withQuery(path, query),
           body: body,
+          formData: formData,
           auth: auth,
           form: form,
           tokenOverride: tokenOverride,
@@ -105,6 +107,7 @@ class ApiClient {
     Map<String, dynamic>? body,
     bool auth = true,
     bool form = false,
+    FormData? formData,
     String? tokenOverride,
     Duration? receiveTimeout,
   }) async {
@@ -118,13 +121,15 @@ class ApiClient {
       };
       final res = await _dio.request<dynamic>(
         path,
-        data: method == 'POST' ? (body ?? <String, dynamic>{}) : null,
+        data: method == 'POST' ? (formData ?? body ?? <String, dynamic>{}) : null,
         options: Options(
           method: method,
           receiveTimeout: receiveTimeout,
-          contentType: form
-              ? Headers.formUrlEncodedContentType
-              : Headers.jsonContentType,
+          contentType: formData != null
+              ? Headers.multipartFormDataContentType
+              : form
+                  ? Headers.formUrlEncodedContentType
+                  : Headers.jsonContentType,
           headers: headers,
         ),
       );

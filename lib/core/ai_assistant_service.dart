@@ -19,9 +19,15 @@ class AiAssistantService {
       body: {'prompt': prompt, 'current_page': page},
       receiveTimeout: const Duration(seconds: 60),
     );
-    final d = res['data'];
-    if (d is! Map) throw ApiException('Unexpected server response.');
-    final text = (d['response'] ?? '').toString().trim();
+    // Standard envelope is {success,data:{response}}; some server builds of the
+    // assistant engine answer {success,response} directly - accept both.
+    final raw = res['data'];
+    final Map d = raw is Map ? raw : res;
+    if (d['response'] == null && d['message'] == null && d['reply'] == null) {
+      throw ApiException('Unexpected server response.');
+    }
+    final text =
+        (d['response'] ?? d['reply'] ?? d['message'] ?? '').toString().trim();
     if (text.isEmpty) throw ApiException('The assistant sent an empty answer.');
     return AiReply(text, showSuggestions: d['show_suggestions'] == true);
   }

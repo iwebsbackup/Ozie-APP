@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-import '../core/api_client.dart';
-import '../core/constants.dart';
-import '../core/finance_models.dart';
-import '../core/retailer_service.dart';
+import 'api_client.dart';
+import 'constants.dart';
+import 'finance_models.dart';
+import 'retailer_service.dart';
 import '../widgets/app_widgets.dart';
 
 /// Bank loan application form. Pops with `true` on success.
@@ -473,7 +473,7 @@ class _LoanApplicationFormScreenState extends State<LoanApplicationFormScreen> {
                               child: Padding(
                                 padding: EdgeInsets.only(top: 8),
                                 child: Text(
-                                  'I authorize Ozie to share these details with the selected bank for loan processing.',
+                                  'I authorize OrderEzee to share my profile and PII details with their associated bank / finance partners for my loan application processing.',
                                   style: TextStyle(fontSize: 13, color: AppColors.text),
                                 ),
                               ),

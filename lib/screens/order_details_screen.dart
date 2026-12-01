@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'invoice_webview_screen.dart';
 
 import '../core/models.dart';
 import '../core/order_detail_models.dart';
@@ -20,9 +21,16 @@ class OrderDetailsScreen extends StatelessWidget {
         border: Border.all(color: AppColors.border),
       );
 
-  Future<void> _open(BuildContext context, String url) async {
+  Future<void> _open(BuildContext context, String url, {bool inApp = false}) async {
     try {
-      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      final uri = Uri.parse(url);
+      if (inApp) {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => InvoiceWebViewScreen(invoiceId: (order.invoiceNumber ?? '').isEmpty ? 'Invoice' : order.invoiceNumber!, url: url),
+        ));
+        return;
+      }
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!ok && context.mounted) showStatus(context, 'Could not open link.', error: true);
     } catch (_) {
       if (context.mounted) showStatus(context, 'Could not open link.', error: true);
@@ -99,7 +107,7 @@ class OrderDetailsScreen extends StatelessWidget {
                     if (viewUrl != null)
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: () => _open(context, viewUrl),
+                          onPressed: () => _open(context, viewUrl, inApp: true),
                           icon: const Icon(Icons.receipt_long_outlined, size: 20),
                           label: const Text('View invoice'),
                           style: _btnStyle(AppColors.blue, Colors.white),

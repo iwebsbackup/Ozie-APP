@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
-import 'distributor_models.dart';
-import 'distributor_service.dart';
+import 'core/distributor_models.dart';
+import 'service/distributor_service.dart';
 import 'salesman_track_map_screen.dart';
 
 Color statusColor(String s) => switch (s) {

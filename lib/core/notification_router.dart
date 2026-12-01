@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../core/debug_log.dart';
+import 'debug_log.dart';
 import '../screens/bank_card_screen.dart';
 import '../screens/cart_screen.dart';
 import '../screens/catalog_screen.dart';

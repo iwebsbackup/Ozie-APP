@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -504,7 +504,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
-                          color: AppColors.text.withOpacity(0.78),
+                          color: AppColors.text.withValues(alpha: 0.78),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Row(
@@ -908,7 +908,7 @@ class _ProductThumb extends StatelessWidget {
             : Image.network(
                 url,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => fallback,
+                errorBuilder: (_, _, _) => fallback,
                 loadingBuilder: (_, child, prog) =>
                     prog == null ? child : fallback,
               ),
@@ -924,7 +924,7 @@ class _ProductThumb extends StatelessWidget {
 class _PagedRows extends StatefulWidget {
   final List<Widget> children;
   final int pageSize;
-  const _PagedRows({required this.children, this.pageSize = 5});
+  const _PagedRows({required this.children}) : pageSize = 5;
 
   @override
   State<_PagedRows> createState() => _PagedRowsState();

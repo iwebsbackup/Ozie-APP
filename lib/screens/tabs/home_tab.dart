@@ -1,13 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import '../../core/api_client.dart';
 import '../../core/dashboard_service.dart';
 import '../../core/live_refresh.dart';
 import '../../core/models.dart';
-import '../../core/responsive.dart';
 import '../../core/retailer_service.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/promo_banner_carousel.dart';
@@ -154,6 +153,18 @@ class _DashboardBody extends StatelessWidget {
           _SchemeStrip(schemes: schemes),
           const SizedBox(height: 20),
         ],
+        if (d.quickActions.isNotEmpty) ...[
+          const _SectionTitle('Quick Actions'),
+          const SizedBox(height: 14),
+          _QuickActions(
+            actions: d.quickActions,
+            onViewOrders: onViewOrders,
+            onViewCatalog: onViewCatalog,
+          ),
+          const SizedBox(height: 20),
+        ],
+        const _SectionTitle('Overview'),
+        const SizedBox(height: 14),
         _TodayRow(today: d.today, counts: d.counts),
         const SizedBox(height: 20),
         _CreditCard(credit: d.credit),
@@ -171,16 +182,6 @@ class _DashboardBody extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         _PendingPayments(payments: d.pendingPayments),
-        if (d.quickActions.isNotEmpty) ...[
-          const SizedBox(height: 28),
-          const _SectionTitle('Quick Actions'),
-          const SizedBox(height: 14),
-          _QuickActions(
-            actions: d.quickActions,
-            onViewOrders: onViewOrders,
-            onViewCatalog: onViewCatalog,
-          ),
-        ],
         const SizedBox(height: 12),
       ],
     );
@@ -204,11 +205,11 @@ class _CreditCard extends StatelessWidget {
               const Icon(Icons.account_balance_wallet_outlined,
                   size: 20, color: AppColors.blue),
               const SizedBox(width: 10),
-              const Text(
+              Text(
                 'Credit',
                 style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+                  fontSize: context.fit(17),
+                  fontWeight: FontWeight.w700,
                   color: AppColors.text,
                 ),
               ),
@@ -216,38 +217,47 @@ class _CreditCard extends StatelessWidget {
               if (credit.creditDays > 0)
                 Text(
                   '${credit.creditDays} days',
-                  style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                  style: TextStyle(
+                      fontSize: context.fit(14), color: AppColors.muted),
                 ),
             ],
           ),
           const SizedBox(height: 18),
+          // No IntrinsicHeight here: the amounts use LayoutBuilder (marquee).
           Row(
-            children: [
-              Expanded(
-                child: _AmountBlock(
-                  label: 'Available',
-                  value: credit.availableCredit,
-                  color: AppColors.successText,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: _AmountBlock(
+                    label: 'Available',
+                    value: credit.availableCredit,
+                    color: AppColors.successText,
+                  ),
                 ),
-              ),
-              Container(width: 1, height: 48, color: AppColors.border),
-              Expanded(
-                child: _AmountBlock(
-                  label: 'Used',
-                  value: credit.currentBalance,
-                  color: AppColors.dangerText,
+                Container(
+                    width: 1,
+                    height: context.fit(54),
+                    color: AppColors.border),
+                Expanded(
+                  child: _AmountBlock(
+                    label: 'Used',
+                    value: credit.currentBalance,
+                    color: AppColors.dangerText,
+                  ),
                 ),
-              ),
-              Container(width: 1, height: 48, color: AppColors.border),
-              Expanded(
-                child: _AmountBlock(
-                  label: 'Limit',
-                  value: credit.limit,
-                  color: AppColors.text,
+                Container(
+                    width: 1,
+                    height: context.fit(54),
+                    color: AppColors.border),
+                Expanded(
+                  child: _AmountBlock(
+                    label: 'Limit',
+                    value: credit.limit,
+                    color: AppColors.text,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 18),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
@@ -272,20 +282,142 @@ class _AmountBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        // Big amounts shrink instead of overflowing on narrow phones.
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            formatInr(value, decimals: false),
-            maxLines: 1,
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: color),
+    final size = context.fit(20);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          // Fits -> centred. Too long -> flows round and round so the whole
+          // amount can be read (no shrinking, no cut-off).
+          SizedBox(
+            height: size * 1.4,
+            child: _MarqueeText(
+              formatInr(value, decimals: false),
+              style: TextStyle(
+                fontSize: size,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-      ],
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: context.fit(14),
+              fontWeight: FontWeight.w600,
+              color: AppColors.muted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One-line text. If it fits it is centred; if not it flows round and round
+/// like a ticker (one full round, then a 5s rest, repeat) so the whole value
+/// can be read.
+class _MarqueeText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  const _MarqueeText(this.text, {required this.style});
+
+  @override
+  State<_MarqueeText> createState() => _MarqueeTextState();
+}
+
+class _MarqueeTextState extends State<_MarqueeText>
+    with SingleTickerProviderStateMixin {
+  /// true  = text flows left -> right.   false = right -> left.
+  static const bool _leftToRight = true;
+
+  /// Flow speed in dp / second.
+  static const double _speed = 25;
+
+  /// Rest time after one full round, before the next round starts.
+  static const Duration _pause = Duration(seconds: 5);
+
+  /// Share of one cycle spent moving (rest is the pause). Set in [_run].
+  double _moveShare = 0.5;
+
+  /// Empty space between the end of the text and its next repeat.
+  static const double _gap = 32;
+
+  late final AnimationController _ctrl =
+      AnimationController(vsync: this, duration: const Duration(seconds: 4));
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _run(double period) {
+    final moveMs = (period / _speed * 1000).round();
+    _moveShare = moveMs / (moveMs + _pause.inMilliseconds);
+    final d = Duration(milliseconds: moveMs + _pause.inMilliseconds);
+    if (_ctrl.duration != d) {
+      _ctrl.duration = d;
+      if (_ctrl.isAnimating) _ctrl.repeat();
+    }
+    if (!_ctrl.isAnimating) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_ctrl.isAnimating) _ctrl.repeat();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final tp = TextPainter(
+          text: TextSpan(text: widget.text, style: widget.style),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        if (tp.width <= c.maxWidth) {
+          if (_ctrl.isAnimating) _ctrl.stop();
+          return Center(
+            child: Text(widget.text, maxLines: 1, style: widget.style),
+          );
+        }
+        // Two copies side by side; sliding by exactly one period (text +
+        // gap) lands on the same picture, so the loop has no visible jump.
+        final period = tp.width + _gap;
+        _run(period);
+        return ClipRect(
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (context, _) {
+              // One full round, then rest (t stays 1 = start picture).
+              final t = (_ctrl.value / _moveShare).clamp(0.0, 1.0);
+              final dx = _leftToRight ? -period + period * t : -period * t;
+              return OverflowBox(
+                alignment: Alignment.centerLeft,
+                minWidth: 0,
+                maxWidth: double.infinity,
+                child: Transform.translate(
+                  offset: Offset(dx, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(widget.text,
+                          maxLines: 1, softWrap: false, style: widget.style),
+                      const SizedBox(width: _gap),
+                      Text(widget.text,
+                          maxLines: 1, softWrap: false, style: widget.style),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -332,23 +464,6 @@ class _TodayRow extends StatelessWidget {
             ),
           ),
           // Sales, Paid and Pending Pay tiles are intentionally hidden.
-          // Expanded(
-          //   child: _StatTile(
-          //     icon: Icons.trending_up,
-          //     label: 'Sales',
-          //     value: formatInr(today.salesValue, decimals: false),
-          //     tint: AppColors.green,
-          //   ),
-          // ),
-          // const SizedBox(width: 12),
-          // Expanded(
-          //   child: _StatTile(
-          //     icon: Icons.payments_outlined,
-          //     label: 'Paid',
-          //     value: formatInr(today.paidValue, decimals: false),
-          //     tint: AppColors.successText,
-          //   ),
-          // ),
         ],
       ),
     );
@@ -380,16 +495,19 @@ class _StatTile extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
+            style: TextStyle(
+              fontSize: context.fit(26),
+              fontWeight: FontWeight.w800,
               color: AppColors.text,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             label,
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(
+                fontSize: context.fit(14),
+                fontWeight: FontWeight.w600,
+                color: AppColors.muted),
           ),
         ],
       ),
@@ -441,7 +559,7 @@ class _SchemeStripState extends State<_SchemeStrip> {
     return Column(
       children: [
         SizedBox(
-          height: context.fitText(92),
+          height: context.fitText(100),
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.schemes.length,
@@ -514,9 +632,9 @@ class _SchemeStripTile extends StatelessWidget {
                   scheme.title ?? scheme.schemeType ?? 'Scheme',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                  style: TextStyle(
+                    fontSize: context.fit(16),
+                    fontWeight: FontWeight.w700,
                     color: AppColors.text,
                   ),
                 ),
@@ -525,7 +643,8 @@ class _SchemeStripTile extends StatelessWidget {
                   scheme.productName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(
+                      fontSize: context.fit(14), color: AppColors.muted),
                 ),
                 if ((scheme.giftName ?? '').isNotEmpty) ...[
                   const SizedBox(height: 3),
@@ -533,8 +652,8 @@ class _SchemeStripTile extends StatelessWidget {
                     'Gift: ${scheme.giftName}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
+                    style: TextStyle(
+                      fontSize: context.fit(14),
                       fontWeight: FontWeight.w600,
                       color: AppColors.successText,
                     ),
@@ -545,7 +664,8 @@ class _SchemeStripTile extends StatelessWidget {
                     scheme.minText!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: AppColors.text),
+                    style: TextStyle(
+                        fontSize: context.fit(14), color: AppColors.text),
                   ),
                 ],
               ],
@@ -608,13 +728,14 @@ class _QuickActions extends StatelessWidget {
   };
 
   /// Small caption under the label, by action key.
-  // Subtitles disabled for now. Uncomment entries to bring them back.
   static const Map<String, String> _subtitles = {
-    // 'catalog': 'Browse Products',
-    // 'orders': 'Track & Review',
-    // 'payments': 'Pay & Dues',
-    // 'create_order': 'AI & Scan Upload',
-    // 'reports': 'Sales & Analytics',
+    'catalog': 'Browse Products',
+    'orders': 'Track & Review',
+    'dispatch': 'Track & Review',
+    'payments': 'Pay & Dues',
+    'create_order': 'AI & Scan Upload',
+    'reports': 'Sales & Analytics',
+    'returns': 'Return Requests',
   };
 
   /// Fixed labels that override whatever the backend sends.
@@ -633,12 +754,12 @@ class _QuickActions extends StatelessWidget {
   static const Color _iconColor = Color(0xFF0057FF);
 
   /// Catalog, Orders, Payments, Reports, Create Order, Returns use HugeIcons; the rest keep Material icons.
-  Widget _iconWidget(DashboardQuickAction a) {
+  Widget _iconWidget(DashboardQuickAction a, double size) {
     switch (a.key) {
       case 'catalog':
         return HugeIcon(
           icon: HugeIcons.strokeRoundedStore03,
-          size: 34,
+          size: size,
           color: _iconColor,
           strokeWidth: 1.5,
         );
@@ -646,40 +767,40 @@ class _QuickActions extends StatelessWidget {
       case 'dispatch':
         return HugeIcon(
           icon: HugeIcons.strokeRoundedDeliveryTruck01,
-          size: 34,
+          size: size,
           color: _iconColor,
           strokeWidth: 1.5,
         );
       case 'payments':
         return HugeIcon(
           icon: HugeIcons.strokeRoundedCreditCardAccept,
-          size: 34,
+          size: size,
           color: _iconColor,
           strokeWidth: 1.5,
         );
       case 'reports':
         return HugeIcon(
           icon: HugeIcons.strokeRoundedAnalytics03,
-          size: 34,
+          size: size,
           color: _iconColor,
           strokeWidth: 1.5,
         );
       case 'create_order':
         return HugeIcon(
           icon: HugeIcons.strokeRoundedCameraAdd02,
-          size: 34,
+          size: size,
           color: _iconColor,
           strokeWidth: 1.5,
         );
       case 'returns':
         return HugeIcon(
           icon: HugeIcons.strokeRoundedClipboardClock,
-          size: 34,
+          size: size,
           color: _iconColor,
           strokeWidth: 1.5,
         );
       default:
-        return Icon(_iconFor(a), size: 34, color: _iconColor);
+        return Icon(_iconFor(a), size: size, color: _iconColor);
     }
   }
 
@@ -727,88 +848,66 @@ class _QuickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 3 items per row inside one card.
-    return _SectionCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // 3 per row on phones, more on tablets / unfolded foldables.
-          final cols = (constraints.maxWidth / 110).floor().clamp(3, 6);
-          final itemWidth =
-              ((constraints.maxWidth - 12 * (cols - 1)) / cols).floorToDouble();
-          return Wrap(
-      spacing: 12,
-      runSpacing: 22,
-      children: actions.map((a) {
-        return SizedBox(
-          width: itemWidth,
-          // Fixed height so every tile stays the same size regardless of
-          // how many lines the label wraps to.
-          height: context.fitText(100),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => _tap(context, a),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _iconWidget(a),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: context.fitText(36),
-                    child: _subtitles[a.key] == null
-                        ? Text(
-                            _labelFor(a),
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              height: 1.3,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.text,
-                            ),
-                          )
-                        : Column(
-                            children: [
-                              Text(
-                                _labelFor(a),
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  height: 1.3,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.text,
-                                ),
-                              ),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  _subtitles[a.key]!,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    height: 1.3,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                  ),
-                ],
+    // Same look as the distributor quick actions: bordered card, tinted icon
+    // box, bold title, small caption. Always 2 cards per row.
+    const radius = BorderRadius.all(Radius.circular(16));
+    return ResponsiveGrid(
+      minTile: 150,
+      minColumns: 2,
+      maxColumns: 2,
+      children: [
+        for (final a in actions)
+          Material(
+            color: AppColors.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: const BorderSide(color: AppColors.border),
+            ),
+            child: InkWell(
+              borderRadius: radius,
+              onTap: () => _tap(context, a),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                    horizontal: 8, vertical: context.fit(18)),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(context.fit(11)),
+                      decoration: BoxDecoration(
+                        color: _iconColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: _iconWidget(a, context.fit(26)),
+                    ),
+                    SizedBox(height: context.fit(12)),
+                    Text(
+                      _labelFor(a),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: context.fit(17),
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    if (_subtitles[a.key] != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        _subtitles[a.key]!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: context.fit(13),
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
-        );
-      }).toList(),
-          );
-        },
-      ),
+      ],
     );
   }
 }
@@ -859,16 +958,17 @@ class _OrderRow extends StatelessWidget {
                   order.displayNumber.isNotEmpty
                       ? order.displayNumber
                       : 'ORD-${order.orderId}',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                  style: TextStyle(
+                    fontSize: context.fit(16),
+                    fontWeight: FontWeight.w700,
                     color: AppColors.text,
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   '${order.customer} · ${_prettyDate(order.createdAt)}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(
+                      fontSize: context.fit(14), color: AppColors.muted),
                 ),
               ],
             ),
@@ -878,8 +978,8 @@ class _OrderRow extends StatelessWidget {
             children: [
               Text(
                 formatInr(order.total),
-                style: const TextStyle(
-                  fontSize: 14,
+                style: TextStyle(
+                  fontSize: context.fit(16),
                   fontWeight: FontWeight.w700,
                   color: AppColors.text,
                 ),
@@ -942,9 +1042,9 @@ class _PaymentRow extends StatelessWidget {
               children: [
                 Text(
                   payment.invoiceNumber ?? 'Order #${payment.orderId}',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                  style: TextStyle(
+                    fontSize: context.fit(16),
+                    fontWeight: FontWeight.w700,
                     color: AppColors.text,
                   ),
                 ),
@@ -953,7 +1053,8 @@ class _PaymentRow extends StatelessWidget {
                   (payment.dueDate ?? '').isNotEmpty
                       ? 'Due ${_prettyDate(payment.dueDate)}'
                       : (payment.paymentStatus ?? ''),
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(
+                      fontSize: context.fit(14), color: AppColors.muted),
                 ),
               ],
             ),
@@ -963,8 +1064,8 @@ class _PaymentRow extends StatelessWidget {
             children: [
               Text(
                 formatInr(amount),
-                style: const TextStyle(
-                  fontSize: 14,
+                style: TextStyle(
+                  fontSize: context.fit(16),
                   fontWeight: FontWeight.w700,
                   color: AppColors.text,
                 ),
@@ -1003,7 +1104,8 @@ class _EmptyState extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               message,
-              style: const TextStyle(fontSize: 13, color: AppColors.muted),
+              style: TextStyle(
+                  fontSize: context.fit(15), color: AppColors.muted),
             ),
           ],
         ),
@@ -1049,8 +1151,8 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
-        fontSize: 17,
+      style: TextStyle(
+        fontSize: context.fit(20),
         fontWeight: FontWeight.w700,
         color: AppColors.text,
       ),
@@ -1076,9 +1178,10 @@ class _SectionHeader extends StatelessWidget {
             minimumSize: const Size(0, 32),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          child: const Text(
+          child: Text(
             'View All',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            style: TextStyle(
+                fontSize: context.fit(14), fontWeight: FontWeight.w600),
           ),
         ),
       ],
@@ -1102,7 +1205,7 @@ class _StatusBadge extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
           color: positive ? AppColors.successText : AppColors.dangerText,
         ),

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -238,7 +238,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       minWidth: c.maxWidth, maxWidth: c.maxWidth),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: AppColors.border.withOpacity(0.8)),
+                    side: BorderSide(color: AppColors.border.withValues(alpha: 0.8)),
                   ),
                   onOpened: () => setState(() => _rangeOpen = true),
                   onCanceled: () => setState(() => _rangeOpen = false),
@@ -257,7 +257,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                               horizontal: 10, vertical: 10),
                           decoration: BoxDecoration(
                             color: d == _days
-                                ? _cBlue.withOpacity(0.08)
+                                ? _cBlue.withValues(alpha: 0.08)
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(10),
                           ),
@@ -350,7 +350,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: _cBlue.withOpacity(0.08),
+                    color: _cBlue.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(a,
@@ -398,7 +398,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         label: Text(o),
                         selected: cur == o,
                         showCheckmark: false,
-                        selectedColor: _cBlue.withOpacity(0.12),
+                        selectedColor: _cBlue.withValues(alpha: 0.12),
                         backgroundColor: AppColors.card,
                         side: BorderSide(
                             color: cur == o ? _cBlue : AppColors.border),
@@ -472,7 +472,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   BoxDecoration get _cardDeco => BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border.withOpacity(0.8)),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.8)),
         boxShadow: const [
           BoxShadow(
             color: Color(0x0A0F172A),
@@ -534,7 +534,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         width: 38,
         height: 38,
         decoration: BoxDecoration(
-          color: c.withOpacity(0.12),
+          color: c.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(icon, color: c, size: 20),
@@ -560,7 +560,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         tween: Tween<double>(begin: 0, end: 1),
         duration: const Duration(milliseconds: 700),
         curve: Curves.easeOutCubic,
-        builder: (_, t, __) => CustomPaint(
+        builder: (_, t, _) => CustomPaint(
           size: Size.infinite,
           painter: _BarPainter(
             values: values,
@@ -647,7 +647,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: _cBlue.withOpacity(0.07),
+                color: _cBlue.withValues(alpha: 0.07),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
@@ -711,7 +711,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             borderRadius: BorderRadius.circular(12),
             side: sel
                 ? const BorderSide(color: _cBlue, width: 1.4)
-                : BorderSide(color: AppColors.border.withOpacity(0.8)),
+                : BorderSide(color: AppColors.border.withValues(alpha: 0.8)),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -914,7 +914,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     height: 24,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: (i < 3 ? _cBlue : _cGrey).withOpacity(0.12),
+                      color: (i < 3 ? _cBlue : _cGrey).withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text('${i + 1}',
@@ -1036,7 +1036,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               padding: const EdgeInsets.only(top: 12),
               decoration: BoxDecoration(
                 border: Border(
-                  top: BorderSide(color: AppColors.border.withOpacity(0.6)),
+                  top: BorderSide(color: AppColors.border.withValues(alpha: 0.6)),
                 ),
               ),
               child: Wrap(
@@ -1563,7 +1563,7 @@ class _BarPainter extends CustomPainter {
       final isMax = highlightMax && values[i] == maxV;
       final paint = Paint()
         ..color = (highlightMax && !isMax)
-            ? color.withOpacity(0.45)
+            ? color.withValues(alpha: 0.45)
             : (isMax && highlightColor != null ? highlightColor! : color);
       if (bh > 0) {
         canvas.drawRRect(
@@ -1648,7 +1648,7 @@ class _LinePainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [color.withOpacity(0.28), color.withOpacity(0.02)],
+          colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0.02)],
         ).createShader(Rect.fromLTWH(left, top, w, h)),
     );
     canvas.drawPath(
@@ -1673,7 +1673,7 @@ class _LinePainter extends CustomPainter {
         Offset(p.dx, top),
         Offset(p.dx, top + h),
         Paint()
-          ..color = color.withOpacity(0.4)
+          ..color = color.withValues(alpha: 0.4)
           ..strokeWidth = 1.2,
       );
       canvas.drawCircle(p, 6, Paint()..color = Colors.white);

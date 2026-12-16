@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../widgets/app_widgets.dart';
 
@@ -42,7 +42,7 @@ class ProfileAvatar extends StatelessWidget {
         child: Image.network(
           url,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => initials,
+          errorBuilder: (_, _, _) => initials,
           loadingBuilder: (_, child, p) => p == null ? child : initials,
         ),
       ),

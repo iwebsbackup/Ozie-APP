@@ -95,13 +95,13 @@ class DistributorProfileService {
     String? pincode,
   }) async {
     final body = <String, dynamic>{
-      if (name != null) 'name': name,
-      if (email != null) 'email': email,
-      if (mobile != null) 'mobile': mobile,
-      if (address != null) 'address': address,
-      if (city != null) 'city': city,
-      if (state != null) 'state': state,
-      if (pincode != null) 'pincode': pincode,
+      'name': ?name,
+      'email': ?email,
+      'mobile': ?mobile,
+      'address': ?address,
+      'city': ?city,
+      'state': ?state,
+      'pincode': ?pincode,
     };
     if (body.isEmpty) throw ApiException('Nothing to update.');
     return _parse(await _api.post('v1/distributor/profile', body: body));

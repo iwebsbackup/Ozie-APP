@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
@@ -212,7 +212,7 @@ class _DistributorReportsTabState extends State<DistributorReportsTab> {
         elevation: 8,
         color: AppColors.card,
         surfaceTintColor: Colors.transparent,
-        shadowColor: Colors.black.withOpacity(0.18),
+        shadowColor: Colors.black.withValues(alpha: 0.18),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: AppColors.border),
@@ -724,7 +724,7 @@ class _TopCard extends StatelessWidget {
           Container(
             padding: EdgeInsets.all(context.fit(10)),
             decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
+              color: color.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(icon, color: color, size: context.fit(24)),
@@ -772,7 +772,7 @@ class _StatCard extends StatelessWidget {
           Container(
             padding: EdgeInsets.all(context.fit(8)),
             decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
+              color: color.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(icon, color: color, size: context.fit(20)),
@@ -937,7 +937,7 @@ class _RankRow extends StatelessWidget {
             height: context.fit(28),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.12),
+              color: color.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
             child: Text('$rank',
@@ -982,7 +982,7 @@ class _RankRow extends StatelessWidget {
           child: LinearProgressIndicator(
             value: fraction.clamp(0.0, 1.0),
             minHeight: 5,
-            backgroundColor: color.withOpacity(0.1),
+            backgroundColor: color.withValues(alpha: 0.1),
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
@@ -1078,7 +1078,7 @@ class _LinePainter extends CustomPainter {
         ..lineTo(pts.last.dx, base)
         ..lineTo(pts.first.dx, base)
         ..close();
-      canvas.drawPath(area, Paint()..color = color.withOpacity(0.12));
+      canvas.drawPath(area, Paint()..color = color.withValues(alpha: 0.12));
       canvas.drawPath(
         line,
         Paint()

@@ -1,13 +1,18 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
 import '../../core/models.dart' hide DashboardOrder, DashboardPendingPayment;
 import '../../widgets/app_widgets.dart';
 import 'core/distributor_dashboard_models.dart';
+import 'service/distributor_cart_service.dart';
+import 'service/distributor_catalog_service.dart';
 import 'service/distributor_service.dart';
+import 'distributor_broadcast_screen.dart';
 import 'distributor_catalog_screen.dart';
 import 'distributor_orders_screen.dart';
 import 'distributor_widgets.dart';
+import 'manage/distributor_pending_payments_screen.dart';
+import 'manage/payments_screen.dart';
 import 'order_detail_screen.dart';
 import 'salesman_tracking_screen.dart';
 
@@ -39,6 +44,8 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
   void initState() {
     super.initState();
     _load();
+    DistributorCatalogService.prefetchOrderCatalog();
+    DistributorCartService.instance.refresh().catchError((_) {});
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -79,6 +86,15 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
   void _openApprovedOrders() =>
       _push(DistributorOrdersScreen(onSelectTab: widget.onSelectTab));
 
+  Future<void> _openPendingPayments() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const DistributorPendingPaymentsScreen(),
+      ),
+    );
+    if (mounted) _load(silent: true);
+  }
+
   void _onAction(DashboardAction a) {
     switch (a.key) {
       case 'catalog':
@@ -99,6 +115,13 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
         break;
       case 'live_track':
         _push(const SalesmanTrackingScreen());
+        break;
+      case 'payments':
+        _push(const PaymentsScreen());
+        break;
+      case 'whatsapp':
+      case 'broadcast':
+        _push(const DistributorBroadcastScreen());
         break;
       default:
         ScaffoldMessenger.of(context)
@@ -147,7 +170,7 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
           SizedBox(height: context.fit(24)),
           _SectionHeader(
             'Pending Payments',
-            onViewAll: () => _comingSoon('Pending Payments'),
+            onViewAll: _openPendingPayments,
           ),
           SizedBox(height: context.fit(12)),
           if (d.pendingPayments.isEmpty)
@@ -166,7 +189,7 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
         'orders' => Icons.receipt_long_outlined,
         'payments' => Icons.payments_outlined,
         'place_order' => Icons.shopping_cart_outlined,
-        'whatsapp' => Icons.chat_outlined,
+        'whatsapp' || 'broadcast' => Icons.campaign_outlined,
         'live_track' => Icons.location_on_outlined,
         _ => Icons.apps_rounded,
       };
@@ -176,10 +199,18 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
         'orders' => const Color(0xFF12B5E5),
         'payments' => const Color(0xFFFF9A3D),
         'place_order' => const Color(0xFF7C4DFF),
-        'whatsapp' => const Color(0xFF25D366),
+        'whatsapp' || 'broadcast' => const Color(0xFF0099FF),
         'live_track' => const Color(0xFFFF5A5F),
         _ => AppColors.blue,
       };
+
+  static String? _actionAsset(String key) => switch (key) {
+        'whatsapp' || 'broadcast' => 'assets/icons/broadcast.png',
+        _ => null,
+      };
+
+  static String _actionTitle(DashboardAction a) =>
+      a.key == 'whatsapp' ? 'Broadcast' : a.title;
 
   Widget _quickActions(List<DashboardAction> actions) {
     if (actions.isEmpty) return const SizedBox.shrink();
@@ -197,10 +228,10 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
               _IconBox(
                 _actionIcon(a.key),
                 _actionColor(a.key),
-                asset: a.key == 'whatsapp' ? 'assets/icons/whatsapp.png' : null,
+                asset: _actionAsset(a.key),
               ),
               SizedBox(height: context.fit(12)),
-              Text(a.title,
+              Text(_actionTitle(a),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -366,42 +397,45 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
 
   Widget _paymentRow(DashboardPendingPayment p) {
     final color = p.isOverdue ? AppColors.dangerText : kAmber;
-    return Padding(
-      padding: const EdgeInsets.all(14),
-      child: Row(children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(p.retailerName,
+    return InkWell(
+      onTap: _openPendingPayments,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(p.retailerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: context.fit(16),
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.text)),
+                  const SizedBox(height: 3),
+                  Text(
+                    [
+                      p.invoiceNumber,
+                      if (p.dueDate != null) 'Due ${_day(p.dueDate)}',
+                    ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: context.fit(16),
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.text)),
-                const SizedBox(height: 3),
-                Text(
-                  [
-                    p.invoiceNumber,
-                    if (p.dueDate != null) 'Due ${_day(p.dueDate)}',
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: context.fit(14), color: AppColors.muted),
-                ),
-              ],
+                    style: TextStyle(fontSize: context.fit(14), color: AppColors.muted),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(_inr(p.dueAmount),
-                style: TextStyle(
-                    fontSize: context.fit(16), fontWeight: FontWeight.w700, color: color)),
-            const SizedBox(height: 4),
-            StatusPill(label: p.statusLabel, color: color),
-          ]),
-      ]),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(_inr(p.dueAmount),
+                  style: TextStyle(
+                      fontSize: context.fit(16), fontWeight: FontWeight.w700, color: color)),
+              const SizedBox(height: 4),
+              StatusPill(label: p.statusLabel, color: color),
+            ]),
+        ]),
+      ),
     );
   }
 }
@@ -453,7 +487,7 @@ class _IconBox extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(context.fit(11)),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(icon, color: color, size: context.fit(26)),

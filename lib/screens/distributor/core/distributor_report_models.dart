@@ -1,4 +1,5 @@
 /// Models for GET v1/distributor/reports?period=<0|1|3|6|12|24>&limit=<1-50>.
+library;
 
 double _d(dynamic v) => v == null ? 0 : (double.tryParse('$v') ?? 0);
 int _i(dynamic v) => v == null ? 0 : (int.tryParse('$v') ?? 0);

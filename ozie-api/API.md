@@ -77,9 +77,29 @@ Min 4 chars. All logged-in devices of that user are logged out.
 ```
 Required: company_name, name, contact_number, location, user_type. 201 ok. 409 if already submitted.
 
+## POST v1/salesman/retailer-forms  (salesman auth, multipart/form-data)
+Submits a retailer onboarding form from the Salesman DSR tab. The authenticated
+salesman and distributor IDs are resolved server-side. Send form values as
+multipart fields; `most_selling_brands` and `category_preference` are JSON
+arrays. Optional photos use `license_photo` and `shop_photo_0` through
+`shop_photo_4` (JPG, PNG, or WEBP; max 4 MB each). On success, returns
+`data.vendor_id`; the distributor history is available at
+`GET v1/distributor/retailer-form-history`.
+
+## GET / POST v1/salesman/cart  (salesman auth)
+Endpoint: `index.php?route=v1/salesman/cart`
+- `GET` (optional `?retailer_id=<id>`): Returns `salesman_id`, `salesman_name`, `retailer_id`, `items_count`, `total_cases`, `subtotal`, `total_mrp`, `estimated_margin`, `has_stock_issue`, `items`, and `summary`.
+- `POST` actions:
+  - `add` (default) / `add_to_cart`: `{ "product_id": 10, "quantity": 2, "retailer_id": 0 }` (or `items` array)
+  - `update` / `set`: `{ "product_id": 10, "quantity": 5 }` (quantity `0` removes item)
+  - `plus` / `minus`: `{ "cart_id": 1 }` or `{ "product_id": 10 }` (optional `quantity`/`step`)
+  - `remove` / `delete`: `{ "cart_id": 1 }` or `{ "product_id": 10 }`
+  - `clear` / `discard`: clears salesman cart (or for `retailer_id` when specified)
+  - `set_retailer`: `{ "retailer_id": 42 }` assigns/merges cart items to a retailer
+
 ---
 ## Not in this version (files not shared yet)
-signup, OTP send/verify, retailer-form submit.
+signup, OTP send/verify.
 
 ## Flutter quick setup
 ```dart

@@ -46,10 +46,14 @@ class RazorpayService {
     required String description,
     String? contact,
     String? email,
-    String? razorpayOrderId, // optional, only if backend ever creates one
+    String? razorpayOrderId, // set when backend created the order
+    String? keyId, // key from backend (must match the order); default AppConfig
     Map<String, String>? notes,
   }) {
-    assert(AppConfig.razorpayIsTest,
+    final key = (keyId != null && keyId.isNotEmpty)
+        ? keyId
+        : AppConfig.razorpayKeyId;
+    assert(key.startsWith('rzp_test_'),
         'Live Razorpay key in use. Only rzp_test_ keys allowed for now.');
     final completer = Completer<RazorpayOutcome>();
     final rzp = Razorpay();
@@ -83,7 +87,7 @@ class RazorpayService {
     rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {});
 
     final options = <String, dynamic>{
-      'key': AppConfig.razorpayKeyId,
+      'key': key,
       'amount': (amount * 100).round(), // paise
       'currency': 'INR',
       'name': 'Ozie',
@@ -94,7 +98,7 @@ class RazorpayService {
         if (contact != null && contact.isNotEmpty) 'contact': contact,
         if (email != null && email.isNotEmpty) 'email': email,
       },
-      if (notes != null) 'notes': notes,
+      'notes': ?notes,
       'retry': {'enabled': true, 'max_count': 2},
       'timeout': 600, // seconds
     };

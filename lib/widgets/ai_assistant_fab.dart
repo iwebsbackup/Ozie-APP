@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/router.dart';
@@ -53,7 +53,7 @@ class _AiAssistantFabState extends State<AiAssistantFab> {
       valueListenable: AiAssistantFab._loggedIn,
       builder: (context, loggedIn, _) => ValueListenableBuilder<bool>(
         valueListenable: AiAssistantFab._assistantOpen,
-        builder: (context, open, __) {
+        builder: (context, open, _) {
           final mq = MediaQuery.of(context);
           final keyboard = mq.viewInsets.bottom > 0;
           if (!loggedIn || open || keyboard) return const SizedBox.shrink();

@@ -16,7 +16,10 @@ class TestMode {
 
   static Future<void> load() async {
     try {
-      enabled.value = (await _storage.read(key: _key)) == '1';
+      enabled.value = (await _storage
+              .read(key: _key)
+              .timeout(const Duration(seconds: 3))) ==
+          '1';
     } catch (_) {}
   }
 

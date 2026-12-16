@@ -1,158 +1,105 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+
+export '../widgets/debug_log_widget.dart' show DebugBoxOverlay, DebugLogPanel;
 
 /// Set to false to hide the on-screen log box (final release).
 const bool kShowDebugBox = false;
 
+enum DebugLogLevel { info, warn, error }
+
+class DebugLogEntry {
+  final DateTime timestamp;
+  final String timeStr;
+  final String tag;
+  final DebugLogLevel level;
+  final String message;
+
+  const DebugLogEntry({
+    required this.timestamp,
+    required this.timeStr,
+    required this.tag,
+    required this.level,
+    required this.message,
+  });
+
+  String get formatted => '$timeStr [$tag] $message';
+}
+
 class DebugLog {
   DebugLog._();
 
+  static const int _maxEntries = 400;
+
   static final ValueNotifier<List<String>> lines =
       ValueNotifier<List<String>>(<String>[]);
+  static final ValueNotifier<List<DebugLogEntry>> entries =
+      ValueNotifier<List<DebugLogEntry>>(<DebugLogEntry>[]);
   static final ValueNotifier<bool> hasError = ValueNotifier<bool>(false);
+  static final ValueNotifier<int> errorCount = ValueNotifier<int>(0);
 
-  static String _t() {
-    final d = DateTime.now();
+  static String _formatTime(DateTime d) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
   }
 
-  static void log(String msg) {
-    final next = List<String>.from(lines.value)..add('${_t()}  $msg');
-    if (next.length > 120) next.removeRange(0, next.length - 120);
-    lines.value = next;
-    debugPrint('[NOTIF] $msg');
+  static void _add(DebugLogLevel level, String tag, String msg) {
+    final now = DateTime.now();
+    final cleanTag = tag.trim().isEmpty ? 'APP' : tag.trim().toUpperCase();
+    final entry = DebugLogEntry(
+      timestamp: now,
+      timeStr: _formatTime(now),
+      tag: cleanTag,
+      level: level,
+      message: msg,
+    );
+
+    final nextEntries = List<DebugLogEntry>.from(entries.value)..add(entry);
+    if (nextEntries.length > _maxEntries) {
+      nextEntries.removeRange(0, nextEntries.length - _maxEntries);
+    }
+    entries.value = nextEntries;
+
+    final nextLines = List<String>.from(lines.value)..add(entry.formatted);
+    if (nextLines.length > _maxEntries) {
+      nextLines.removeRange(0, nextLines.length - _maxEntries);
+    }
+    lines.value = nextLines;
+
+    if (level == DebugLogLevel.error) {
+      hasError.value = true;
+      errorCount.value = errorCount.value + 1;
+    }
+
+    debugPrint('[${entry.tag}] $msg');
   }
 
-  static void error(String where, Object e, [StackTrace? st]) {
-    hasError.value = true;
-    final s = st == null ? '' : '\n${st.toString().split('\n').take(3).join('\n')}';
-    log('ERROR $where: $e$s');
+  static void log(String msg, {String tag = 'APP'}) {
+    _add(DebugLogLevel.info, tag, msg);
+  }
+
+  static void warn(String msg, {String tag = 'WARN'}) {
+    _add(DebugLogLevel.warn, tag, msg);
+  }
+
+  static void error(
+    String where,
+    Object e, [
+    StackTrace? st,
+    String tag = 'ERR',
+  ]) {
+    final stack = st == null
+        ? ''
+        : '\n${st.toString().split('\n').where((l) => l.trim().isNotEmpty).take(4).join('\n')}';
+    _add(DebugLogLevel.error, tag, 'ERROR $where: $e$stack');
   }
 
   static void clear() {
+    entries.value = <DebugLogEntry>[];
     lines.value = <String>[];
     hasError.value = false;
-  }
-}
-
-/// Floating "LOG" button. Tap = open box with the log lines.
-class DebugBoxOverlay extends StatefulWidget {
-  final Widget child;
-  const DebugBoxOverlay({super.key, required this.child});
-
-  @override
-  State<DebugBoxOverlay> createState() => _DebugBoxOverlayState();
-}
-
-class _DebugBoxOverlayState extends State<DebugBoxOverlay> {
-  bool _open = false;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!kShowDebugBox) return widget.child;
-    return Stack(
-      children: [
-        widget.child,
-        Positioned(
-          left: 8,
-          bottom: 90,
-          child: SafeArea(
-            child: Material(
-              color: Colors.transparent,
-              child: _open ? _panel() : _button(),
-            ),
-          ),
-        ),
-      ],
-    );
+    errorCount.value = 0;
   }
 
-  Widget _button() {
-    return ValueListenableBuilder<bool>(
-      valueListenable: DebugLog.hasError,
-      builder: (_, err, __) => GestureDetector(
-        onTap: () => setState(() => _open = true),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: err ? Colors.red : Colors.black87,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Text('LOG',
-              style: TextStyle(
-                  color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-        ),
-      ),
-    );
-  }
-
-  Widget _panel() {
-    final w = MediaQuery.of(context).size.width - 16;
-    final h = MediaQuery.of(context).size.height * 0.5;
-    return Container(
-      width: w,
-      height: h,
-      decoration: BoxDecoration(
-        color: const Color(0xEE000000),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const SizedBox(width: 10),
-              const Text('Notification log',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-              const Spacer(),
-              TextButton(
-                onPressed: () {
-                  Clipboard.setData(
-                      ClipboardData(text: DebugLog.lines.value.join('\n')));
-                },
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
-                child: const Text('Copy'),
-              ),
-              TextButton(
-                onPressed: DebugLog.clear,
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
-                child: const Text('Clear'),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _open = false),
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
-          const Divider(height: 1, color: Colors.white24),
-          Expanded(
-            child: ValueListenableBuilder<List<String>>(
-              valueListenable: DebugLog.lines,
-              builder: (_, list, __) => ListView.builder(
-                padding: const EdgeInsets.all(8),
-                reverse: true,
-                itemCount: list.length,
-                itemBuilder: (_, i) {
-                  final line = list[list.length - 1 - i];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      line,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: line.contains('ERROR')
-                            ? Colors.redAccent
-                            : Colors.greenAccent,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  static String dumpAll() =>
+      entries.value.map((e) => e.formatted).join('\n');
 }

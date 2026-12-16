@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
@@ -13,10 +13,21 @@ import '../widgets/app_widgets.dart';
 import 'invoice_view_screen.dart';
 import '../widgets/invoice_link.dart';
 
-/// Retailer invoices list: search, status + date filter, infinite scroll.
+typedef InvoicesFetcher = Future<InvoicesPage> Function({
+  String search,
+  String status,
+  String date,
+  int page,
+  int limit,
+});
+
+/// Invoices list: search, status + date filter, infinite scroll.
 /// Tap a card -> [InvoiceViewScreen].
+/// API: GET v1/retailer/invoices (or v1/salesman/invoices).
 class InvoicesScreen extends StatefulWidget {
-  const InvoicesScreen({super.key});
+  final InvoicesFetcher? fetchInvoices;
+
+  const InvoicesScreen({super.key, this.fetchInvoices});
 
   @override
   State<InvoicesScreen> createState() => _InvoicesScreenState();
@@ -77,7 +88,8 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     super.dispose();
   }
 
-  Future<InvoicesPage> _fetch(int page) => RetailerService.getInvoices(
+  Future<InvoicesPage> _fetch(int page) =>
+      (widget.fetchInvoices ?? RetailerService.getInvoices)(
         search: _searchCtrl.text.trim(),
         status: _status,
         date: _date,
@@ -226,7 +238,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
       var page = 1;
       var totalPages = 1;
       do {
-        final p = await RetailerService.getInvoices(
+        final p = await (widget.fetchInvoices ?? RetailerService.getInvoices)(
           search: search,
           status: status,
           date: date,
@@ -402,7 +414,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: _stripCount,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (_, i) {
                 final o = _statuses[i];
                 return _pill(
@@ -533,7 +545,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               itemCount: _items.length + 1 + (_loadingMore ? 1 : 0),
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (_, idx) {
                 if (idx == 0) return _countHeader();
                 final pos = idx - 1;
@@ -769,8 +781,8 @@ Widget _pill(
   final Color border;
   final Color fg;
   if (onDark) {
-    bg = selected ? Colors.white : Colors.white.withOpacity(0.14);
-    border = selected ? Colors.white : Colors.white.withOpacity(0.45);
+    bg = selected ? Colors.white : Colors.white.withValues(alpha: 0.14);
+    border = selected ? Colors.white : Colors.white.withValues(alpha: 0.45);
     fg = selected ? AppColors.blue : Colors.white;
   } else {
     bg = selected ? AppColors.blue : AppColors.card;

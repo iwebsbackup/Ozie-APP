@@ -40,14 +40,20 @@ class InvoiceListItem {
   });
 
   factory InvoiceListItem.fromJson(Map<String, dynamic> j) => InvoiceListItem(
-        id: _invInt(j['id']),
+        id: _invInt(j['id'] ?? j['invoice_id']),
         invoiceNumber: (j['invoice_number'] ?? '').toString(),
-        customerName: (j['customer_name'] ?? '').toString(),
-        subtotal: _invDouble(j['subtotal']),
+        customerName: (j['customer_name'] ??
+                j['shop_name'] ??
+                j['retailer_name'] ??
+                '')
+            .toString(),
+        subtotal: _invDouble(
+          j['subtotal'] ?? j['total_amount'] ?? j['grand_total'] ?? j['total'],
+        ),
         paymentStatus: (j['payment_status'] ?? '').toString(),
         paymentMethod: _invStr(j['payment_method']),
-        createdAt: _invStr(j['created_at']),
-        pdfUrl: _invStr(j['pdf_url']),
+        createdAt: _invStr(j['created_at'] ?? j['invoice_date']),
+        pdfUrl: _invStr(j['pdf_url'] ?? j['invoice_pdf_url']),
       );
 }
 
@@ -67,13 +73,14 @@ class InvoicesPage {
 
   factory InvoicesPage.fromJson(Map<String, dynamic> j) {
     final pg = _invMap(j['pagination']);
-    final list = j['invoices'] is List ? j['invoices'] as List : const [];
-    final page = _invInt(pg['page']);
+    final rawList = j['invoices'] ?? j['items'] ?? j['rows'];
+    final list = rawList is List ? rawList : const [];
+    final page = _invInt(pg['page'] ?? pg['current_page']);
     final pages = _invInt(pg['total_pages']);
     return InvoicesPage(
       page: page == 0 ? 1 : page,
       totalPages: pages == 0 ? 1 : pages,
-      totalItems: _invInt(pg['total_items']),
+      totalItems: _invInt(pg['total_items'] ?? pg['total']),
       invoices: list
           .whereType<Map>()
           .map((e) => InvoiceListItem.fromJson(Map<String, dynamic>.from(e)))
@@ -115,9 +122,9 @@ class InvoiceAddress {
   /// "addr, city, state - pincode"
   String get fullAddress {
     final parts = <String>[
-      if (address != null) address!,
-      if (city != null) city!,
-      if (state != null) state!,
+      ?address,
+      ?city,
+      ?state,
     ];
     final line = parts.join(', ');
     if (pincode == null) return line;

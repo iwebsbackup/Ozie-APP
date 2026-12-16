@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import '../../core/api_client.dart';
@@ -9,6 +8,7 @@ import '../../widgets/app_widgets.dart';
 import 'core/distributor_cart_models.dart';
 import 'core/distributor_catalog_models.dart';
 import 'distributor_cart_widgets.dart';
+import 'distributor_checkout_screen.dart';
 import 'distributor_widgets.dart';
 import 'service/distributor_cart_service.dart';
 import 'service/distributor_catalog_service.dart';
@@ -152,7 +152,14 @@ class _DistributorCartScreenState extends State<DistributorCartScreen> {
     if (yes == true) _run(_svc.clear);
   }
 
-  void _checkout() => _toast('Checkout coming soon.');
+  Future<void> _checkout() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const DistributorCheckoutScreen()),
+    );
+    if (!mounted) return;
+    // Cart may have been cleared by a paid order; reload it either way.
+    _load();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -283,16 +290,16 @@ class _DistributorCartScreenState extends State<DistributorCartScreen> {
         physics: const BouncingScrollPhysics(),
         padding: EdgeInsets.symmetric(horizontal: pad),
         itemCount: _explore.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
         itemBuilder: (_, i) {
           final p = _explore[i];
           return _ExploreCard(
             p,
             width: cardW,
             qty: _svc.qtyOf(p.id),
-            busy: _svc.isBusy(p.id),
-            onAdd: () => _run(() => _svc.add(p.id)),
-            onQty: (q) => _run(() => _svc.setQty(p.id, q)),
+            busy: false,
+            onAdd: () => _run(() => _svc.add(p.id, product: p)),
+            onQty: (q) => _run(() => _svc.setQty(p.id, q, product: p)),
           );
         },
       ),
@@ -585,7 +592,9 @@ class _ExploreCard extends StatelessWidget {
                         size: 32, color: AppColors.muted))
                 : Image.network(p.photoUrl,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
+                    cacheWidth: 360,
+                    filterQuality: FilterQuality.low,
+                    errorBuilder: (_, _, _) => Container(
                         color: AppColors.bg,
                         child: const Icon(Icons.inventory_2_outlined,
                             size: 32, color: AppColors.muted)),

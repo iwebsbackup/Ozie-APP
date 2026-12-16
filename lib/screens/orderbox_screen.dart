@@ -5,24 +5,100 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../core/api_client.dart';
-import '../core/voice_order_service.dart';
 import '../core/debug_log.dart';
+import '../core/live_refresh.dart';
+import '../core/retailer_service.dart';
+import '../core/voice_order_service.dart';
 import '../widgets/ai_assistant_fab.dart';
+import 'cart_screen.dart';
+import 'distributor/distributor_cart_screen.dart';
+import 'salesman/salesman_models.dart';
+import 'tabs/catalog_tab.dart';
+
+typedef SalesmanVoiceConfirmCallback = Future<SalesmanVoiceConfirmResult> Function({
+  required int retailerId,
+  required List<VoiceItem> items,
+  required String paymentMethod,
+  required String orderNotes,
+  required String transcript,
+  SalesmanAddress? retailer,
+});
+
+typedef RetailerVoiceConfirmCallback = Future<RetailerVoiceConfirmResult>
+    Function(List<VoiceItem> items);
+
+typedef DistributorVoiceConfirmCallback = Future<DistributorVoiceConfirmResult>
+    Function(List<VoiceItem> items);
 
 /// Bottom-nav mic -> "ORDERBOX by Ozie" (AI voice ordering agent).
 ///
-/// API: v1/retailer/voice-order
+/// Retailer API: v1/retailer/voice-order
+/// Distributor API: v1/distributor/voice-order
+/// Salesman API: v1/salesman/voice_order
 ///   speak / upload voice note -> process_audio
 ///   qty / product / promo     -> preview
-///   Save to Cart / Checkout   -> confirm
+///   Save to Cart / Place Order -> confirm
 class OrderboxScreen extends StatefulWidget {
-  const OrderboxScreen({super.key});
+  final bool isSalesman;
+  final bool isDistributor;
+  final SalesmanAddress? initialRetailer;
+  final SalesmanVoiceContext? initialContext;
+  final VoiceDraft? initialDraft;
+  final SalesmanVoiceConfirmCallback? onConfirmSalesmanOrder;
+  final RetailerVoiceConfirmCallback? onConfirmRetailerOrder;
+  final DistributorVoiceConfirmCallback? onConfirmDistributorOrder;
+  final WidgetBuilder? cartScreenBuilder;
+  final WidgetBuilder? distributorCartScreenBuilder;
+  final Future<List<VoiceProduct>> Function(String query)? onSearchProducts;
+
+  const OrderboxScreen({
+    super.key,
+    this.isSalesman = false,
+    this.isDistributor = false,
+    this.initialRetailer,
+    this.initialContext,
+    this.initialDraft,
+    this.onConfirmSalesmanOrder,
+    this.onConfirmRetailerOrder,
+    this.onConfirmDistributorOrder,
+    this.cartScreenBuilder,
+    this.distributorCartScreenBuilder,
+    this.onSearchProducts,
+  });
+
+  const OrderboxScreen.salesman({
+    super.key,
+    this.initialRetailer,
+    this.initialContext,
+    this.initialDraft,
+    this.onConfirmSalesmanOrder,
+    this.onSearchProducts,
+  })  : isSalesman = true,
+        isDistributor = false,
+        onConfirmRetailerOrder = null,
+        onConfirmDistributorOrder = null,
+        cartScreenBuilder = null,
+        distributorCartScreenBuilder = null;
+
+  const OrderboxScreen.distributor({
+    super.key,
+    this.initialDraft,
+    this.onConfirmDistributorOrder,
+    this.distributorCartScreenBuilder,
+    this.onSearchProducts,
+  })  : isSalesman = false,
+        isDistributor = true,
+        initialRetailer = null,
+        initialContext = null,
+        onConfirmSalesmanOrder = null,
+        onConfirmRetailerOrder = null,
+        cartScreenBuilder = null;
 
   @override
   State<OrderboxScreen> createState() => _OrderboxScreenState();
@@ -46,6 +122,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
   static const int _maxUploadBytes = 25 * 1024 * 1024;
 
   final AudioRecorder _rec = AudioRecorder();
+  final TextEditingController _notesCtrl = TextEditingController();
   String _transcript = ''; // sent back to server on preview
 
   late final AnimationController _pulse = AnimationController(
@@ -60,6 +137,8 @@ class _OrderboxScreenState extends State<OrderboxScreen>
 
   Timer? _tick;
   Timer? _debounce;
+  DateTime? _recStartedAt;
+  Future<void>? _contextFuture;
 
   bool _recording = false;
   bool _processing = false;
@@ -70,6 +149,25 @@ class _OrderboxScreenState extends State<OrderboxScreen>
   String _notes = '';
   double _total = 0;
 
+  // Salesman mode state
+  List<SalesmanAddress> _retailers = const [];
+  SalesmanAddress? _selectedRetailer;
+  List<String> _paymentMethods = const [
+    'Credit',
+    'Cash on Delivery',
+    'Cash',
+    'Online',
+  ];
+  String _selectedPaymentMethod = 'Credit';
+  bool _loadingRetailers = false;
+  bool _orderConfirmed = false;
+
+  String get _voiceRoute {
+    if (widget.isSalesman) return VoiceOrderService.salesmanPath;
+    if (widget.isDistributor) return VoiceOrderService.distributorPath;
+    return VoiceOrderService.retailerPath;
+  }
+
   bool get _hasResult => _items.isNotEmpty;
   List<VoiceItem> get _lines =>
       _items.where((e) => e.isMatched && e.quantity > 0).toList();
@@ -78,6 +176,15 @@ class _OrderboxScreenState extends State<OrderboxScreen>
   void initState() {
     super.initState();
     AiAssistantFab.setAssistantOpen(true); // hide AI FAB on this screen
+    _selectedRetailer = widget.initialRetailer;
+    if (widget.initialContext != null) {
+      _applyContext(widget.initialContext!);
+    } else if (widget.isSalesman) {
+      _loadSalesmanContext();
+    }
+    if (widget.initialDraft != null) {
+      _applyDraftValues(widget.initialDraft!);
+    }
   }
 
   @override
@@ -85,11 +192,52 @@ class _OrderboxScreenState extends State<OrderboxScreen>
     AiAssistantFab.setAssistantOpen(false);
     _tick?.cancel();
     _debounce?.cancel();
+    _notesCtrl.dispose();
     _pulse.dispose();
     _spin.dispose();
     _wave.dispose();
     _rec.dispose();
     super.dispose();
+  }
+
+  void _applyContext(SalesmanVoiceContext ctx) {
+    _retailers = ctx.retailers;
+    if (_selectedRetailer != null) {
+      final idx = _retailers.indexWhere(
+        (r) => r.retailerId == _selectedRetailer!.retailerId,
+      );
+      if (idx >= 0) _selectedRetailer = _retailers[idx];
+    }
+    if (ctx.paymentMethods.isNotEmpty) {
+      _paymentMethods = ctx.paymentMethods;
+      if (!_paymentMethods.contains(_selectedPaymentMethod)) {
+        _selectedPaymentMethod = _paymentMethods.first;
+      }
+    }
+  }
+
+  Future<void> _loadSalesmanContext() {
+    if (_contextFuture != null) return _contextFuture!;
+    setState(() => _loadingRetailers = true);
+    final future = () async {
+      try {
+        final ctx = await VoiceOrderService.getSalesmanContext(
+          retailerId: _selectedRetailer?.retailerId,
+        );
+        if (!mounted) return;
+        setState(() {
+          _applyContext(ctx);
+          _loadingRetailers = false;
+        });
+      } catch (e, st) {
+        DebugLog.error('salesman_voice_context', e, st);
+        if (mounted) setState(() => _loadingRetailers = false);
+      } finally {
+        _contextFuture = null;
+      }
+    }();
+    _contextFuture = future;
+    return future;
   }
 
   /* ----------------------------- helpers ----------------------------- */
@@ -146,6 +294,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
       final path =
           '${dir.path}/orderbox_${DateTime.now().millisecondsSinceEpoch}.m4a';
       await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+      _recStartedAt = DateTime.now();
       _seconds = 0;
       _tick?.cancel();
       _tick = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -154,7 +303,8 @@ class _OrderboxScreenState extends State<OrderboxScreen>
         if (_seconds >= _maxSeconds) _stopAndProcess();
       });
       setState(() => _recording = true);
-    } catch (_) {
+    } catch (e, st) {
+      DebugLog.error('voice_order_rec_start', e, st);
       _toast('Could not start recording.', error: true);
     }
   }
@@ -182,21 +332,33 @@ class _OrderboxScreenState extends State<OrderboxScreen>
     } catch (_) {}
     if (!mounted) return;
     final secs = _seconds;
+    final elapsedMs = _recStartedAt == null
+        ? secs * 1000
+        : DateTime.now().difference(_recStartedAt!).inMilliseconds;
+    _recStartedAt = null;
     setState(() {
       _recording = false;
       _seconds = 0;
     });
-    if (path == null || secs < 1) {
+    if (path == null || elapsedMs < 350) {
       _toast("Didn't catch that. Please try again.", error: true);
       return;
     }
     final filePath = path;
     await _process(() async {
       final bytes = await File(filePath).readAsBytes();
+      if (bytes.isEmpty) {
+        throw ApiException("Didn't catch that. Please try again.");
+      }
       if (bytes.length > 8 * 1024 * 1024) {
         throw ApiException('Recording is too long. Please keep the order shorter.');
       }
-      return VoiceOrderService.processAudio(base64Encode(bytes), mime: 'audio/mp4');
+      return VoiceOrderService.processAudio(
+        base64Encode(bytes),
+        mime: 'audio/mp4',
+        route: _voiceRoute,
+        retailerId: _selectedRetailer?.retailerId,
+      );
     });
     try {
       File(filePath).delete();
@@ -231,9 +393,15 @@ class _OrderboxScreenState extends State<OrderboxScreen>
       final mime = mimes[ext] ?? 'audio/mp4'; // m4a / aac / mp4
       await _process(() async {
         final bytes = await f.readAsBytes();
-        return VoiceOrderService.processAudio(base64Encode(bytes), mime: mime);
+        return VoiceOrderService.processAudio(
+          base64Encode(bytes),
+          mime: mime,
+          route: _voiceRoute,
+          retailerId: _selectedRetailer?.retailerId,
+        );
       });
-    } catch (_) {
+    } catch (e, st) {
+      DebugLog.error('voice_order_pick_file', e, st);
       _toast('Could not open the file.', error: true);
     }
   }
@@ -256,21 +424,84 @@ class _OrderboxScreenState extends State<OrderboxScreen>
 
   /* ------------------------------- draft ------------------------------- */
 
+  void _applyDraftValues(VoiceDraft d) {
+    _items
+      ..clear()
+      ..addAll(d.items);
+    _mergeDuplicates();
+    _transcript = d.transcript;
+    _notes = d.notes;
+    _notesCtrl.text = d.notes;
+    _total = _lines.fold<double>(0, (a, e) => a + e.quantity * e.price);
+
+    if (widget.isSalesman) {
+      if (d.paymentMethod.isNotEmpty) {
+        final match = _paymentMethods.firstWhere(
+          (m) => m.toLowerCase() == d.paymentMethod.trim().toLowerCase(),
+          orElse: () => '',
+        );
+        if (match.isNotEmpty) _selectedPaymentMethod = match;
+      }
+      if (_selectedRetailer == null &&
+          (d.retailerId > 0 || d.retailerName.trim().isNotEmpty)) {
+        SalesmanAddress? matched;
+        if (d.retailerId > 0) {
+          for (final r in _retailers) {
+            if (r.retailerId == d.retailerId) {
+              matched = r;
+              break;
+            }
+          }
+        }
+        if (matched == null && d.retailerName.trim().isNotEmpty) {
+          final needle = d.retailerName.trim().toLowerCase();
+          for (final r in _retailers) {
+            if (r.shopName.toLowerCase().contains(needle) ||
+                r.ownerName.toLowerCase().contains(needle)) {
+              matched = r;
+              break;
+            }
+          }
+        }
+        if (matched != null) {
+          _selectedRetailer = matched;
+        } else if (d.retailerId > 0) {
+          _selectedRetailer = SalesmanAddress(
+            retailerId: d.retailerId,
+            shopName: d.retailerName.isNotEmpty
+                ? d.retailerName
+                : 'Retailer #${d.retailerId}',
+            ownerName: '',
+            contactNumber: '',
+            fullAddress: '',
+            areaLocality: '',
+            city: '',
+            state: '',
+            pincode: '',
+            latitude: 0,
+            longitude: 0,
+            outletType: '',
+            finalStatus: '',
+            tlReviewStatus: '',
+          );
+        }
+      }
+    }
+  }
+
   void _applyDraft(VoiceDraft d) {
     if (!mounted) return;
     if (d.items.isEmpty) {
-      _toast('No products found in the order. Please try again.', error: true);
+      if (widget.isSalesman) {
+        setState(() => _applyDraftValues(d));
+      }
+      final msg = d.transcript.trim().isNotEmpty
+          ? 'Heard: "${d.transcript.trim()}" — No matching products found.'
+          : 'No products found in the order. Please try again.';
+      _toast(msg, error: true);
       return;
     }
-    setState(() {
-      _items
-        ..clear()
-        ..addAll(d.items);
-      _mergeDuplicates();
-      _transcript = d.transcript;
-      _notes = d.notes;
-    });
-    _recalcTotal();
+    setState(() => _applyDraftValues(d));
   }
 
   void _reset() {
@@ -278,6 +509,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
     setState(() {
       _items.clear();
       _notes = '';
+      _notesCtrl.clear();
       _total = 0;
       _transcript = '';
     });
@@ -337,8 +569,39 @@ class _OrderboxScreenState extends State<OrderboxScreen>
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
-        builder: (_) => const _ProductSearchSheet(),
+        builder: (_) => _ProductSearchSheet(
+          route: _voiceRoute,
+          retailerId: _selectedRetailer?.retailerId,
+          onSearch: widget.onSearchProducts,
+        ),
       );
+
+  Future<SalesmanAddress?> _pickRetailer() async {
+    if (_retailers.isEmpty) {
+      await _loadSalesmanContext();
+    }
+    if (!mounted) return null;
+    if (_retailers.isEmpty) {
+      _toast('No assigned retailers found.', error: true);
+      return null;
+    }
+    final picked = await showModalBottomSheet<SalesmanAddress>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: _navy,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _SalesmanVoiceRetailerSheet(
+        retailers: _retailers,
+        selectedId: _selectedRetailer?.retailerId,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedRetailer = picked);
+    }
+    return picked;
+  }
 
   Future<void> _assign(VoiceItem it) async {
     final p = await _pickProduct();
@@ -363,28 +626,453 @@ class _OrderboxScreenState extends State<OrderboxScreen>
     _recalcTotal();
   }
 
-  /// Adds matched lines to the cart, shows "Added to Cart" for ~2.5s, resets.
+  /// Retailer / Distributor: saves lines to cart and opens CartScreen.
+  /// Salesman: confirms / places retailer order.
   Future<void> _save() async {
     final lines = _lines;
     if (lines.isEmpty || _busy) return;
+    if (widget.isSalesman) {
+      await _saveSalesmanOrder(lines);
+      return;
+    }
+    if (widget.isDistributor) {
+      await _saveDistributorOrder(lines);
+      return;
+    }
     setState(() => _busy = true);
     try {
-      await VoiceOrderService.confirm(lines);
+      final res = widget.onConfirmRetailerOrder != null
+          ? await widget.onConfirmRetailerOrder!(lines)
+          : await VoiceOrderService.confirmRetailerOrder(lines);
       if (!mounted) return;
-      setState(() => _busy = false);
+      RetailerService.invalidateCatalogCache();
+      CatalogTabState.cartCountNotifier.value =
+          res.cartItemsCount > 0 ? res.cartItemsCount : lines.length;
+      LiveRefresh.bump();
+      setState(() {
+        _busy = false;
+        _orderConfirmed = true;
+      });
       HapticFeedback.lightImpact();
-      _toast('Added to Cart', duration: const Duration(milliseconds: 2500));
-      _reset();
+      final msg =
+          res.message.trim().isNotEmpty ? res.message.trim() : 'Added to Cart';
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder:
+              widget.cartScreenBuilder ?? (_) => CartScreen(initialMessage: msg),
+        ),
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
       _toast(e.message, error: true);
+    } catch (e, st) {
+      DebugLog.error('retailer_voice_confirm', e, st);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _toast('Could not add items to cart. Please try again.', error: true);
     }
+  }
+
+  Future<void> _saveDistributorOrder(List<VoiceItem> lines) async {
+    setState(() => _busy = true);
+    try {
+      final res = widget.onConfirmDistributorOrder != null
+          ? await widget.onConfirmDistributorOrder!(lines)
+          : await VoiceOrderService.confirmDistributorOrder(
+              lines,
+              orderNotes: _notesCtrl.text.trim(),
+              transcript: _transcript,
+            );
+      if (!mounted) return;
+      LiveRefresh.bump();
+      setState(() {
+        _busy = false;
+        _orderConfirmed = true;
+      });
+      HapticFeedback.lightImpact();
+      if (res.isOrderPlaced) {
+        final closeAfter = await _showDistributorSuccessDialog(res, lines.length);
+        if (!mounted) return;
+        if (closeAfter == true) {
+          Navigator.of(context).pop(true);
+        } else {
+          _reset();
+        }
+        return;
+      }
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: widget.distributorCartScreenBuilder ??
+              (_) => const DistributorCartScreen(),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _toast(e.message, error: true);
+    } catch (e, st) {
+      DebugLog.error('distributor_voice_confirm', e, st);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _toast('Could not process voice order. Please try again.', error: true);
+    }
+  }
+
+  Future<bool?> _showDistributorSuccessDialog(
+    DistributorVoiceConfirmResult res,
+    int lineCount,
+  ) {
+    final displayTotal = res.totalAmount > 0 ? res.totalAmount : _total;
+    final displayItems = res.itemsCount > 0 ? res.itemsCount : lineCount;
+
+    Widget row(String label, String value, {bool highlight = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: highlight ? Colors.white : _slate,
+                  fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  value,
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: highlight ? 15 : 13,
+                    fontWeight: FontWeight.w700,
+                    color: highlight ? const Color(0xFF34D399) : Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _navy,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: Color(0x3338BDF8)),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: const BoxDecoration(
+                color: Color(0x2610B981),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.check_rounded,
+                color: Color(0xFF34D399),
+                size: 34,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Voice Order Placed!',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              res.message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: _slate),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: _bg1,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0x2638BDF8)),
+              ),
+              child: Column(
+                children: [
+                  if (res.orderNumber.isNotEmpty)
+                    row('Order No.', res.orderNumber),
+                  row('Items', '$displayItems lines'),
+                  if (res.status.isNotEmpty) row('Status', res.status),
+                  const Divider(height: 16, color: Color(0x2638BDF8)),
+                  row('Total Amount', _inr(displayTotal), highlight: true),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _sky,
+                    side: const BorderSide(color: Color(0x6638BDF8)),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('New Order'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Done',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _saveSalesmanOrder(List<VoiceItem> lines) async {
+    var retailer = _selectedRetailer;
+    if (retailer == null) {
+      _toast('Please select a retailer first.', error: true);
+      retailer = await _pickRetailer();
+      if (retailer == null || !mounted) return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _busy = true);
+    try {
+      final confirmFn = widget.onConfirmSalesmanOrder;
+      final res = confirmFn != null
+          ? await confirmFn(
+              retailerId: retailer.retailerId,
+              items: lines,
+              paymentMethod: _selectedPaymentMethod,
+              orderNotes: _notesCtrl.text.trim(),
+              transcript: _transcript,
+              retailer: retailer,
+            )
+          : await VoiceOrderService.confirmSalesmanOrder(
+              retailerId: retailer.retailerId,
+              items: lines,
+              paymentMethod: _selectedPaymentMethod,
+              orderNotes: _notesCtrl.text.trim(),
+              transcript: _transcript,
+              retailer: retailer,
+            );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _orderConfirmed = true;
+      });
+      HapticFeedback.lightImpact();
+      if (res.isOrderPlaced) {
+        final closeAfter = await _showSalesmanSuccessDialog(res, retailer, lines.length);
+        if (!mounted) return;
+        if (closeAfter == true) {
+          Navigator.of(context).pop(true);
+        } else {
+          _reset();
+        }
+      } else {
+        _toast(res.message, duration: const Duration(milliseconds: 2500));
+        _reset();
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _toast(e.message, error: true);
+    } catch (e, st) {
+      DebugLog.error('salesman_voice_confirm', e, st);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _toast('Could not confirm voice order. Please try again.', error: true);
+    }
+  }
+
+  Future<bool?> _showSalesmanSuccessDialog(
+    SalesmanVoiceConfirmResult res,
+    SalesmanAddress retailer,
+    int lineCount,
+  ) {
+    final displayRetailer = res.retailerName.isNotEmpty
+        ? res.retailerName
+        : (retailer.shopName.isNotEmpty
+            ? retailer.shopName
+            : (retailer.ownerName.isNotEmpty
+                ? retailer.ownerName
+                : 'Retailer #${retailer.retailerId}'));
+    final displayTotal = res.totalAmount > 0 ? res.totalAmount : _total;
+    final displayItems = res.itemsCount > 0 ? res.itemsCount : lineCount;
+    final displayPayment = res.paymentMethod.isNotEmpty
+        ? res.paymentMethod
+        : _selectedPaymentMethod;
+
+    Widget row(String label, String value, {bool highlight = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: highlight ? Colors.white : _slate,
+                  fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  value,
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: highlight ? 15 : 13,
+                    fontWeight: FontWeight.w700,
+                    color: highlight ? const Color(0xFF34D399) : Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _navy,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: Color(0x3338BDF8)),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: const BoxDecoration(
+                color: Color(0x2610B981),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.check_rounded,
+                color: Color(0xFF34D399),
+                size: 34,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Voice Order Placed!',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              res.message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: _slate),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: _bg1,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0x2638BDF8)),
+              ),
+              child: Column(
+                children: [
+                  if (res.orderNumber.isNotEmpty)
+                    row('Order No.', res.orderNumber),
+                  row('Retailer', displayRetailer),
+                  row('Items', '$displayItems lines'),
+                  if (displayPayment.isNotEmpty) row('Payment', displayPayment),
+                  if (res.status.isNotEmpty) row('Status', res.status),
+                  const Divider(height: 16, color: Color(0x2638BDF8)),
+                  row('Total Amount', _inr(displayTotal), highlight: true),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _sky,
+                    side: const BorderSide(color: Color(0x6638BDF8)),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('New Order'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Done',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _close() async {
     if (_recording) await _cancelRecording();
-    if (mounted) Navigator.of(context).maybePop();
+    if (mounted) Navigator.of(context).maybePop(_orderConfirmed);
   }
 
   /* -------------------------------- UI -------------------------------- */
@@ -424,6 +1112,10 @@ class _OrderboxScreenState extends State<OrderboxScreen>
                         _avatar(_hasResult ? 96 : 150),
                         const SizedBox(height: 16),
                         _speechPill(),
+                        if (widget.isSalesman) ...[
+                          const SizedBox(height: 16),
+                          _salesmanRetailerCard(),
+                        ],
                         const SizedBox(height: 14),
                         const Text(
                           'How can I help you today?',
@@ -516,10 +1208,14 @@ class _OrderboxScreenState extends State<OrderboxScreen>
                 decoration: const BoxDecoration(
                   border: Border(top: BorderSide(color: Color(0x3300B0FF))),
                 ),
-                child: const Text(
-                  '— AI VOICE ORDERING AGENT FOR RETAILERS —',
+                child: Text(
+                  widget.isSalesman
+                      ? '— AI VOICE ORDERING AGENT FOR SALESMEN —'
+                      : (widget.isDistributor
+                          ? '— AI VOICE ORDERING AGENT FOR DISTRIBUTORS —'
+                          : '— AI VOICE ORDERING AGENT FOR RETAILERS —'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 9.5,
                     letterSpacing: 1.4,
                     color: _slate,
@@ -565,7 +1261,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
                     border: Border.all(color: _cyan, width: 3),
                     boxShadow: [
                       BoxShadow(
-                        color: _cyan.withOpacity(0.35 + 0.45 * _pulse.value),
+                        color: _cyan.withValues(alpha: 0.35 + 0.45 * _pulse.value),
                         blurRadius: 18 + 22 * _pulse.value,
                       ),
                     ],
@@ -589,7 +1285,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
         width: d,
         height: d,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) =>
+        errorBuilder: (_, _, _) =>
             Icon(Icons.mic_rounded, color: _blue, size: d * 0.5),
       );
 
@@ -678,7 +1374,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
       height: 52,
       child: AnimatedBuilder(
         animation: _wave,
-        builder: (_, __) {
+        builder: (_, _) {
           return Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -730,8 +1426,8 @@ class _OrderboxScreenState extends State<OrderboxScreen>
                 border: Border.all(color: _sky, width: 2),
                 boxShadow: [
                   BoxShadow(
-                    color: _sky.withOpacity(
-                        (_recording ? 0.45 : 0.28) + 0.4 * _pulse.value),
+                    color: _sky.withValues(
+                        alpha: (_recording ? 0.45 : 0.28) + 0.4 * _pulse.value),
                     blurRadius: 16 + 22 * _pulse.value,
                     spreadRadius: 1 + 3 * _pulse.value,
                   ),
@@ -820,6 +1516,209 @@ class _OrderboxScreenState extends State<OrderboxScreen>
 
   /* ------------------------------- result ------------------------------- */
 
+  Widget _salesmanRetailerCard() {
+    final r = _selectedRetailer;
+    final title = r == null
+        ? ''
+        : (r.shopName.isNotEmpty
+            ? r.shopName
+            : (r.ownerName.isNotEmpty
+                ? r.ownerName
+                : 'Retailer #${r.retailerId}'));
+    final sub = r == null
+        ? ''
+        : [
+            if (r.ownerName.isNotEmpty && r.ownerName != title) r.ownerName,
+            if (r.city.isNotEmpty) r.city,
+            if (r.contactNumber.isNotEmpty) r.contactNumber,
+          ].join(' · ');
+
+    return Material(
+      color: const Color(0xE60F172A),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: r == null
+              ? const Color(0x4038BDF8)
+              : const Color(0x9938BDF8),
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: _busy || _processing ? null : _pickRetailer,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0x2600B0FF),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.storefront_rounded,
+                  color: _sky,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      r == null ? 'Retailer / Outlet' : title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      r == null
+                          ? (_loadingRetailers
+                              ? 'Loading assigned retailers...'
+                              : 'Tap to select retailer or outlet')
+                          : (sub.isNotEmpty ? sub : 'Assigned outlet'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: _slate,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                r == null ? 'Select' : 'Change',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: _sky,
+                ),
+              ),
+              const SizedBox(width: 2),
+              const Icon(Icons.chevron_right_rounded, size: 18, color: _sky),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _salesmanPaymentAndNotesCard() {
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xE60F172A),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0x3338BDF8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.payments_outlined, size: 18, color: _cyan),
+              SizedBox(width: 8),
+              Text(
+                'Payment & Notes',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _paymentMethods.map((method) {
+              final selected = _selectedPaymentMethod == method;
+              return Material(
+                color: selected
+                    ? const Color(0x3300B0FF)
+                    : const Color(0xFF020716),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(
+                    color: selected ? _sky : const Color(0x3394A3B8),
+                  ),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setState(() => _selectedPaymentMethod = method),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (selected) ...[
+                          const Icon(Icons.check_rounded, size: 14, color: _sky),
+                          const SizedBox(width: 5),
+                        ],
+                        Text(
+                          method,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w600,
+                            color: selected ? _sky : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _notesCtrl,
+            minLines: 2,
+            maxLines: 3,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+            cursorColor: _cyan,
+            decoration: InputDecoration(
+              hintText: 'Order notes or delivery remarks (optional)...',
+              hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
+              filled: true,
+              fillColor: _bg1,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Color(0x3338BDF8)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Color(0x3338BDF8)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: _sky),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _resultSection() {
     final unmatched = _items.where((e) => !e.isMatched).length;
     return [
@@ -840,7 +1739,25 @@ class _OrderboxScreenState extends State<OrderboxScreen>
           ),
         ],
       ),
-      if (_notes.isNotEmpty)
+      if (_transcript.isNotEmpty)
+        Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0x1A38BDF8),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0x3338BDF8)),
+          ),
+          child: Text(
+            'Heard: "$_transcript"',
+            style: const TextStyle(
+              fontSize: 12,
+              fontStyle: FontStyle.italic,
+              color: Color(0xFFCBD5E1),
+            ),
+          ),
+        ),
+      if (_notes.isNotEmpty && !widget.isSalesman)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text('Note: $_notes',
@@ -870,6 +1787,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
               style: TextStyle(color: _sky, fontWeight: FontWeight.w700)),
         ),
       ),
+      if (widget.isSalesman) _salesmanPaymentAndNotesCard(),
     ];
   }
 
@@ -889,7 +1807,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
               width: 60,
               height: 60,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => placeholder,
+              errorBuilder: (_, _, _) => placeholder,
             )
           : placeholder,
     );
@@ -1111,7 +2029,7 @@ class _OrderboxScreenState extends State<OrderboxScreen>
           SizedBox(
             width: double.infinity,
             child: _gradBtn(
-              'Add to Cart',
+              widget.isSalesman ? 'Place Order' : 'Add to Cart',
               const [Color(0xFF059669), Color(0xFF047857)],
               canSave ? _save : null,
               glow: true,
@@ -1193,7 +2111,15 @@ class _RingPainter extends CustomPainter {
 
 /// Bottom sheet: catalog search via action=search_products.
 class _ProductSearchSheet extends StatefulWidget {
-  const _ProductSearchSheet();
+  final String route;
+  final int? retailerId;
+  final Future<List<VoiceProduct>> Function(String query)? onSearch;
+
+  const _ProductSearchSheet({
+    required this.route,
+    this.retailerId,
+    this.onSearch,
+  });
 
   @override
   State<_ProductSearchSheet> createState() => _ProductSearchSheetState();
@@ -1230,7 +2156,14 @@ class _ProductSearchSheetState extends State<_ProductSearchSheet> {
       _error = null;
     });
     try {
-      final r = await VoiceOrderService.searchProducts(q.trim());
+      final trimmed = q.trim();
+      final r = widget.onSearch != null
+          ? await widget.onSearch!(trimmed)
+          : await VoiceOrderService.searchProducts(
+              trimmed,
+              route: widget.route,
+              retailerId: widget.retailerId,
+            );
       if (!mounted || q != _q.text) return; // stale response
       setState(() {
         _results = r;
@@ -1302,7 +2235,7 @@ class _ProductSearchSheetState extends State<_ProductSearchSheet> {
                                   style: TextStyle(color: Color(0xFF94A3B8))))
                           : ListView.separated(
                               itemCount: _results.length,
-                              separatorBuilder: (_, __) => const Divider(
+                              separatorBuilder: (_, _) => const Divider(
                                   height: 1, color: Color(0x1FFFFFFF)),
                               itemBuilder: (_, i) {
                                 final p = _results[i];
@@ -1329,6 +2262,144 @@ class _ProductSearchSheetState extends State<_ProductSearchSheet> {
                                 );
                               },
                             ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Dark cyber-navy retailer picker sheet for Salesman Voice Order.
+class _SalesmanVoiceRetailerSheet extends StatefulWidget {
+  final List<SalesmanAddress> retailers;
+  final int? selectedId;
+
+  const _SalesmanVoiceRetailerSheet({
+    required this.retailers,
+    this.selectedId,
+  });
+
+  @override
+  State<_SalesmanVoiceRetailerSheet> createState() =>
+      _SalesmanVoiceRetailerSheetState();
+}
+
+class _SalesmanVoiceRetailerSheetState
+    extends State<_SalesmanVoiceRetailerSheet> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? widget.retailers
+        : widget.retailers.where((r) {
+            return r.shopName.toLowerCase().contains(q) ||
+                r.ownerName.toLowerCase().contains(q) ||
+                r.city.toLowerCase().contains(q) ||
+                r.contactNumber.toLowerCase().contains(q) ||
+                '${r.retailerId}'.contains(q);
+          }).toList();
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.75,
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: const Color(0x4D94A3B8),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Select Retailer',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                autofocus: true,
+                onChanged: (v) => setState(() => _query = v),
+                style: const TextStyle(color: Colors.white),
+                cursorColor: const Color(0xFF00B0FF),
+                decoration: InputDecoration(
+                  hintText: 'Search shop, owner, city or mobile...',
+                  hintStyle: const TextStyle(color: Color(0xFF64748B)),
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      color: Color(0xFF94A3B8)),
+                  filled: true,
+                  fillColor: const Color(0xFF020716),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0x6600B0FF)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0x6600B0FF)),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: filtered.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'No matching retailers found.',
+                        style: TextStyle(color: Color(0xFF94A3B8)),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) =>
+                          const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                      itemBuilder: (_, i) {
+                        final r = filtered[i];
+                        final selected = r.retailerId == widget.selectedId;
+                        final title = r.shopName.isNotEmpty
+                            ? r.shopName
+                            : (r.ownerName.isNotEmpty
+                                ? r.ownerName
+                                : 'Retailer #${r.retailerId}');
+                        final sub = [
+                          if (r.ownerName.isNotEmpty && r.ownerName != title)
+                            r.ownerName,
+                          if (r.city.isNotEmpty) r.city,
+                          if (r.contactNumber.isNotEmpty) r.contactNumber,
+                        ].join(' · ');
+                        return ListTile(
+                          onTap: () => Navigator.of(context).pop(r),
+                          title: Text(
+                            title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: sub.isEmpty
+                              ? null
+                              : Text(
+                                  sub,
+                                  style: const TextStyle(
+                                      color: Color(0xFF94A3B8)),
+                                ),
+                          trailing: selected
+                              ? const Icon(Icons.check_circle_rounded,
+                                  color: Color(0xFF38BDF8))
+                              : null,
+                        );
+                      },
+                    ),
             ),
           ],
         ),

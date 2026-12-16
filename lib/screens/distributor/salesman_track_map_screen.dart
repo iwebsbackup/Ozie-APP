@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:mappls_gl/mappls_gl.dart';
 
@@ -593,7 +593,7 @@ class _SalesmanTrackMapScreenState extends State<SalesmanTrackMapScreen> {
         selected: value,
         showCheckmark: true,
         checkmarkColor: AppColors.blue,
-        selectedColor: AppColors.blue.withOpacity(0.12),
+        selectedColor: AppColors.blue.withValues(alpha: 0.12),
         onSelected: onChanged,
         visualDensity: VisualDensity.compact,
       );
@@ -640,7 +640,7 @@ class _SalesmanTrackMapScreenState extends State<SalesmanTrackMapScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: AppColors.blue.withOpacity(0.12),
+                  color: AppColors.blue.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text('$_activeFilters on',

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -49,8 +49,23 @@ IconData _typeIcon(String type) {
   return Icons.support_agent_outlined;
 }
 
+typedef SupportTicketsFetcher = Future<SupportTicketsResult> Function();
+typedef SupportTicketRater = Future<void> Function({
+  required int ticketId,
+  required String rating,
+});
+
 class SupportTicketsScreen extends StatefulWidget {
-  const SupportTicketsScreen({super.key});
+  final SupportTicketsFetcher? fetchTickets;
+  final SupportTicketSubmitter? submitTicket;
+  final SupportTicketRater? rateTicket;
+
+  const SupportTicketsScreen({
+    super.key,
+    this.fetchTickets,
+    this.submitTicket,
+    this.rateTicket,
+  });
 
   @override
   State<SupportTicketsScreen> createState() => _SupportTicketsScreenState();
@@ -76,7 +91,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
       _error = null;
     });
     try {
-      final r = await RetailerService.getSupportTickets();
+      final r = await (widget.fetchTickets ?? RetailerService.getSupportTickets)();
       if (!mounted) return;
       setState(() {
         _items
@@ -121,7 +136,9 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
 
   Future<void> _newTicket() async {
     final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const SupportTicketFormScreen()),
+      MaterialPageRoute<bool>(
+        builder: (_) => SupportTicketFormScreen(submitTicket: widget.submitTicket),
+      ),
     );
     if (created == true && mounted) _load();
   }
@@ -136,7 +153,10 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
 
   Future<void> _rate(SupportTicket t, String rating) async {
     try {
-      await RetailerService.rateSupportTicket(ticketId: t.id, rating: rating);
+      await (widget.rateTicket ?? RetailerService.rateSupportTicket)(
+        ticketId: t.id,
+        rating: rating,
+      );
       if (!mounted) return;
       final i = _items.indexWhere((x) => x.id == t.id);
       if (i >= 0) setState(() => _items[i] = t.copyWithRating(rating));
@@ -230,7 +250,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: _filters.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder: (_, i) {
             final f = _filters[i];
             return _pill(
@@ -283,7 +303,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
               itemCount: list.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (_, idx) {
                 if (idx == 0) return _countHeader(list.length);
                 final i = idx - 1;
@@ -315,7 +335,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
           decoration: BoxDecoration(
-            color: _tIndigo.withOpacity(0.10),
+            color: _tIndigo.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
@@ -342,7 +362,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
             width: 88,
             height: 88,
             decoration: BoxDecoration(
-              color: _tIndigo.withOpacity(0.10),
+              color: _tIndigo.withValues(alpha: 0.10),
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.support_agent_rounded,
@@ -406,7 +426,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
         color: AppColors.card,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: AppColors.border.withOpacity(0.8)),
+          side: BorderSide(color: AppColors.border.withValues(alpha: 0.8)),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -428,7 +448,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
                               width: 34,
                               height: 34,
                               decoration: BoxDecoration(
-                                color: _tIndigo.withOpacity(0.10),
+                                color: _tIndigo.withValues(alpha: 0.10),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Icon(_typeIcon(t.ticketType),
@@ -519,7 +539,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 8),
                             decoration: BoxDecoration(
-                              color: _tMint.withOpacity(0.10),
+                              color: _tMint.withValues(alpha: 0.10),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: const Row(
@@ -564,10 +584,10 @@ Widget _pill(String label, bool selected, {required VoidCallback onTap}) {
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 18),
       decoration: BoxDecoration(
-        color: selected ? Colors.white : Colors.white.withOpacity(0.14),
+        color: selected ? Colors.white : Colors.white.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(40),
         border: Border.all(
-            color: selected ? Colors.white : Colors.white.withOpacity(0.45)),
+            color: selected ? Colors.white : Colors.white.withValues(alpha: 0.45)),
       ),
       child: Text(
         label,
@@ -644,7 +664,7 @@ class _StatusBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: c.withOpacity(0.12),
+        color: c.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
@@ -704,7 +724,7 @@ class _TicketDetailSheet extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.bg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border.withOpacity(0.7)),
+          border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
         ),
         child: child,
       );
@@ -717,7 +737,7 @@ class _TicketDetailSheet extends StatelessWidget {
           label: Text(label),
           style: OutlinedButton.styleFrom(
             foregroundColor: c,
-            side: BorderSide(color: c.withOpacity(0.5)),
+            side: BorderSide(color: c.withValues(alpha: 0.5)),
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
@@ -754,7 +774,7 @@ class _TicketDetailSheet extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: _tIndigo.withOpacity(0.10),
+                  color: _tIndigo.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(_typeIcon(t.ticketType),
@@ -792,7 +812,7 @@ class _TicketDetailSheet extends StatelessWidget {
             margin: const EdgeInsets.only(top: 14, bottom: 18),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [sc, sc.withOpacity(0.05)],
+                colors: [sc, sc.withValues(alpha: 0.05)],
               ),
               borderRadius: BorderRadius.circular(3),
             ),
@@ -818,7 +838,7 @@ class _TicketDetailSheet extends StatelessWidget {
                 height: 170,
                 width: double.infinity,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             ),
             _fileLink('Open attachment', t.attachmentUrl, _tIndigo),
@@ -828,9 +848,9 @@ class _TicketDetailSheet extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: _tMint.withOpacity(0.10),
+                color: _tMint.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: _tMint.withOpacity(0.35)),
+                border: Border.all(color: _tMint.withValues(alpha: 0.35)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -882,7 +902,7 @@ class _TicketDetailSheet extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 color: (t.satisfactionRating == 'satisfied' ? _tMint : _tRed)
-                    .withOpacity(0.10),
+                    .withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -928,7 +948,7 @@ class _TicketDetailSheet extends StatelessWidget {
                     label: const Text('Not satisfied'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _tRed,
-                      side: BorderSide(color: _tRed.withOpacity(0.5)),
+                      side: BorderSide(color: _tRed.withValues(alpha: 0.5)),
                       minimumSize: const Size.fromHeight(46),
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),

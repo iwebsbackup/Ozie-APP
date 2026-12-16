@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/location_tracker.dart';
 import '../../widgets/app_widgets.dart';
@@ -80,7 +80,7 @@ class _OnlineToggleState extends State<OnlineToggle> {
                         child: Switch(
                           value: on,
                           onChanged: _change,
-                          activeColor: AppColors.green,
+                          activeThumbColor: AppColors.green,
                           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                       ),

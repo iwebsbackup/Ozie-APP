@@ -1,4 +1,5 @@
 /// Models for v1/retailer/scan-order (AI invoice / purchase-order scan).
+library;
 
 double _d(dynamic v) {
   if (v is num) return v.toDouble();

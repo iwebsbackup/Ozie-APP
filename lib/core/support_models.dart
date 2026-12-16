@@ -1,5 +1,6 @@
 /// Support tickets (retailer).
 /// API: GET/POST v1/retailer/support-tickets.
+library;
 
 String _stStr(dynamic v) => v == null ? '' : '$v'.trim();
 

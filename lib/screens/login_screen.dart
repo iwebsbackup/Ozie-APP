@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
@@ -186,7 +186,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           Switch(
             value: _testOn,
-            activeColor: AppColors.blue,
+            activeThumbColor: AppColors.blue,
             onChanged: busy ? null : _setTest,
           ),
         ],

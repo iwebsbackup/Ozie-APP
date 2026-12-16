@@ -266,7 +266,7 @@ $quickActions = [
     ['key' => 'orders', 'title' => 'Orders', 'subtitle' => 'Approved Orders', 'icon' => 'ti-receipt', 'screen' => 'orders', 'web_path' => 'approved-orders-list.php', 'sort_order' => 2],
     ['key' => 'payments', 'title' => 'Payments', 'subtitle' => 'Manage Payments', 'icon' => 'ti-cash', 'screen' => 'payments', 'web_path' => 'distributor_manage_payments.php', 'sort_order' => 3],
     ['key' => 'place_order', 'title' => 'Place Order', 'subtitle' => 'Order Stock', 'icon' => 'ti-shopping-cart', 'screen' => 'place_order', 'web_path' => 'distributor-order-products.php', 'sort_order' => 4],
-    ['key' => 'whatsapp', 'title' => 'WhatsApp', 'subtitle' => 'Customer Chats', 'icon' => 'ti-brand-whatsapp', 'screen' => 'whatsapp', 'web_path' => 'whatsapp-chat.php', 'sort_order' => 5],
+    ['key' => 'whatsapp', 'title' => 'Broadcast', 'subtitle' => 'Customer Chats', 'icon' => 'ti-brand-whatsapp', 'screen' => 'whatsapp', 'web_path' => 'whatsapp-chat.php', 'sort_order' => 5],
     ['key' => 'live_track', 'title' => 'Live Track', 'subtitle' => 'Track Deliveries', 'icon' => 'ti-map-pin', 'screen' => 'live_track', 'web_path' => 'view-reports.php', 'sort_order' => 6],
 ];
 

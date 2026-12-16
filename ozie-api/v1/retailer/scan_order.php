@@ -177,20 +177,8 @@ if ($userType !== 'retailer' && $userType !== 'salesman') {
     }
 }
 
-// OpenAI config lives outside the website document root (outside public_html).
-// From /public_html/ozie-api/v1/retailer this is four directories up.
-$ozieOpenAiConfigPath = realpath(dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . 'openai_config.php');
-if ($ozieOpenAiConfigPath === false || !is_file($ozieOpenAiConfigPath) || !is_readable($ozieOpenAiConfigPath)) {
-    error_log('Ozie API Scan Order: private OpenAI config file is missing or unreadable.');
-    fail('AI scanning is temporarily unavailable. Please contact the administrator.', 503);
-}
-
-require_once $ozieOpenAiConfigPath;
-
-if (!defined('OPENAI_API_KEY') || trim((string) OPENAI_API_KEY) === '') {
-    error_log('Ozie API Scan Order: OPENAI_API_KEY is not configured in the private config file.');
-    fail('AI scanning is temporarily unavailable. Please contact the administrator.', 503);
-}
+require_once dirname(__DIR__, 2) . '/core/openai.php';
+ozie_require_openai_key('AI scanning is temporarily unavailable. Please contact the administrator.', 503);
 
 $siteRoot = dirname(__DIR__, 3);
 $uploadDir = $siteRoot . '/uploads/orders/';

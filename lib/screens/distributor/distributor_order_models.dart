@@ -2,6 +2,7 @@
 ///   v1/distributor/pending-orders
 ///   v1/distributor/order-tracking
 ///   v1/distributor/order-detail
+library;
 
 double _d(dynamic v) => v == null ? 0 : (double.tryParse('$v') ?? 0);
 int _i(dynamic v) => v == null ? 0 : (int.tryParse('$v') ?? 0);
@@ -303,9 +304,9 @@ class PartyInfo {
   /// "12, MG Road, Pune, Maharashtra - 411001"
   String get fullAddress {
     final parts = <String>[
-      if (address != null) address!,
+      ?address,
       if (city != null && city != 'N/A') city!,
-      if (state != null) state!,
+      ?state,
     ];
     final base = parts.join(', ');
     if (pincode == null) return base;

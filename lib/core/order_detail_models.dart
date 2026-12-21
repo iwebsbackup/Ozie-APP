@@ -1,6 +1,7 @@
 /// Order Details data, parsed from one entry of GET v1/retailer/orders
 /// (data.orders[i]). That entry already carries items, addresses, payment,
 /// logistics, pricing and a signed invoice_view_url, so no 2nd request needed.
+library;
 
 String? _s(dynamic v) {
   if (v == null) return null;

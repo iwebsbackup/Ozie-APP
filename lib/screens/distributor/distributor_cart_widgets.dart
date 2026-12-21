@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../widgets/app_widgets.dart';
@@ -12,6 +12,9 @@ class CartPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
+        .ceil()
+        .clamp(120, 400);
     final fallback = Container(
       width: size,
       height: size,
@@ -27,7 +30,9 @@ class CartPhoto extends StatelessWidget {
               width: size,
               height: size,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => fallback,
+              cacheWidth: cacheSize,
+              filterQuality: FilterQuality.low,
+              errorBuilder: (_, _, _) => fallback,
               loadingBuilder: (_, child, p) => p == null ? child : fallback),
     );
   }
@@ -107,7 +112,7 @@ class CartQtyControl extends StatelessWidget {
         height: _h,
         width: compact ? null : double.infinity,
         decoration: BoxDecoration(
-          color: AppColors.blue.withOpacity(0.08),
+          color: AppColors.blue.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: AppColors.blue),
         ),

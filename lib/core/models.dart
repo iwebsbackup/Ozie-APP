@@ -1,3 +1,5 @@
+import 'config.dart';
+
 class AppUser {
   final int id;
   final String? name;
@@ -1257,7 +1259,13 @@ class AppNotification {
   final String? createdAt;
   final String? formattedDate;
   final String? imageUrl;
+  final String? videoUrl;
   final String? link;
+  final String? locationUrl;
+  final String? locationAddress;
+  final double? latitude;
+  final double? longitude;
+  final int? relatedId;
 
   const AppNotification({
     required this.id,
@@ -1268,8 +1276,59 @@ class AppNotification {
     this.createdAt,
     this.formattedDate,
     this.imageUrl,
+    this.videoUrl,
     this.link,
+    this.locationUrl,
+    this.locationAddress,
+    this.latitude,
+    this.longitude,
+    this.relatedId,
   });
+
+  AppNotification copyWith({bool? isRead}) => AppNotification(
+        id: id,
+        title: title,
+        message: message,
+        type: type,
+        isRead: isRead ?? this.isRead,
+        createdAt: createdAt,
+        formattedDate: formattedDate,
+        imageUrl: imageUrl,
+        videoUrl: videoUrl,
+        link: link,
+        locationUrl: locationUrl,
+        locationAddress: locationAddress,
+        latitude: latitude,
+        longitude: longitude,
+        relatedId: relatedId,
+      );
+
+  static double? _optDouble(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toDouble();
+    return double.tryParse(v.toString().trim());
+  }
+
+  static String? _pickNonEmpty(Map<String, dynamic> j, List<String> keys) {
+    for (final k in keys) {
+      final s = _toStr(j[k])?.trim();
+      if (s != null && s.isNotEmpty) return s;
+    }
+    return null;
+  }
+
+  /// Resolves relative media paths (e.g. `uploads/broadcasts/...`) against the API origin.
+  static String? _resolveMediaUrl(String? raw) {
+    final s = raw?.trim();
+    if (s == null || s.isEmpty) return null;
+    final lower = s.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) return s;
+    if (lower.startsWith('www.')) return 'https://$s';
+    final base = Uri.tryParse(AppConfig.baseUrl);
+    if (base == null || !base.hasAuthority) return s;
+    final rel = s.startsWith('/') ? s.substring(1) : s;
+    return '${base.scheme}://${base.authority}/$rel';
+  }
 
   factory AppNotification.fromJson(Map<String, dynamic> j) {
     final readRaw = j['is_read'] ?? j['read'] ?? j['isRead'];
@@ -1281,30 +1340,48 @@ class AppNotification {
         status == 'read';
     return AppNotification(
       id: _toInt(j['id'] ?? j['notification_id']),
-      title: _toStr(j['title'] ?? j['subject'] ?? j['heading']) ?? '',
-      message: _toStr(
-            j['message'] ??
-                j['body'] ??
-                j['content'] ??
-                j['text'] ??
-                j['description'] ??
-                j['notification'],
-          ) ??
+      title: _pickNonEmpty(j, ['title', 'subject', 'heading']) ?? '',
+      message: _pickNonEmpty(j, [
+            'message',
+            'body',
+            'content',
+            'text',
+            'description',
+            'notification',
+          ]) ??
           '',
-      type: _toStr(j['type'] ?? j['notification_type'] ?? j['category']),
+      type: _pickNonEmpty(j, ['type', 'notification_type', 'category']),
       isRead: isRead,
-      createdAt: _toStr(
-        j['created_at'] ??
-            j['date_added'] ??
-            j['date'] ??
-            j['time'] ??
-            j['created_on'] ??
-            j['sent_at'],
+      createdAt: _pickNonEmpty(j, [
+        'created_at',
+        'date_added',
+        'date',
+        'time',
+        'created_on',
+        'sent_at',
+      ]),
+      formattedDate: _pickNonEmpty(
+        j,
+        ['formatted_date', 'formatted_time', 'time_ago'],
       ),
-      formattedDate:
-          _toStr(j['formatted_date'] ?? j['formatted_time'] ?? j['time_ago']),
-      imageUrl: _toStr(j['image_url'] ?? j['image'] ?? j['imageUrl']),
-      link: _toStr(j['link'] ?? j['redirect'] ?? j['screen']),
+      imageUrl: _resolveMediaUrl(_pickNonEmpty(j, [
+        'image_url',
+        'photo_url',
+        'image',
+        'photo',
+        'imageUrl',
+        'photoUrl',
+        'media_url',
+        'attachment',
+      ])),
+      videoUrl: _resolveMediaUrl(_pickNonEmpty(j, ['video_url', 'videoUrl', 'video'])),
+      link: _pickNonEmpty(j, ['link', 'url', 'redirect', 'screen']),
+      locationUrl: _pickNonEmpty(j, ['location_url', 'locationUrl']),
+      locationAddress:
+          _pickNonEmpty(j, ['location_address', 'locationAddress']),
+      latitude: _optDouble(j['latitude'] ?? j['lat']),
+      longitude: _optDouble(j['longitude'] ?? j['lng']),
+      relatedId: _toInt(j['related_id']) > 0 ? _toInt(j['related_id']) : null,
     );
   }
 }
@@ -1323,7 +1400,9 @@ class NotificationsPage {
   factory NotificationsPage.fromJson(Map<String, dynamic> j) {
     final list = j['notifications'] ?? j['items'] ?? j['list'];
     final items = _toList(list, AppNotification.fromJson);
-    final unread = _toInt(j['unread_count'] ?? j['unread']);
+    final summary = _asMap(j['summary']);
+    final unread =
+        _toInt(j['unread_count'] ?? j['unread'] ?? summary['unread_count']);
     return NotificationsPage(
       notifications: items,
       unreadCount: unread > 0

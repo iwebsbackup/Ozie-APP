@@ -1,8 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
 import '../../core/models.dart';
-import '../../core/responsive.dart';
 import '../../core/retailer_service.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/product_qty_button.dart';
@@ -35,7 +34,7 @@ class CatalogTabState extends State<CatalogTab>
   int _page = 1;
   int _categoryId = 0;
   String _brand = '';
-  bool _wishlistOnly = false;
+  final bool _wishlistOnly = false;
   final Set<int> _busy = {};
   final Map<int, int> _cartIds = {}; // productId -> cartId (for minus/remove)
 

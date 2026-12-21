@@ -13,6 +13,7 @@ if ($method === 'GET') {
     $page = max(1, (int)($_GET['page'] ?? 1));
     $offset = ($page - 1) * $limit;
     $status = strtolower(trim((string)($_GET['status'] ?? 'pending')));
+    $search = trim((string)($_GET['search'] ?? ''));
     if (!in_array($status, ['pending', 'dispatched', 'all'], true)) {
         fail('Invalid dispatch status filter.', 422, ['status' => 'Use pending, dispatched or all.']);
     }
@@ -23,6 +24,11 @@ if ($method === 'GET') {
     $params = $scopeParams;
     if ($status === 'pending') $where .= " AND (ro.dispatch_status IS NULL OR LOWER(ro.dispatch_status) IN ('', 'pending'))";
     elseif ($status === 'dispatched') $where .= " AND LOWER(COALESCE(ro.dispatch_status,'')) = 'dispatched'";
+    if ($search !== '') {
+        $where .= " AND (ro.invoice_number LIKE ? OR ro.shipping_name LIKE ? OR ro.shipping_city LIKE ? OR ro.bill_city LIKE ? OR EXISTS (SELECT 1 FROM retailer r_s WHERE r_s.user_id = ro.user_id AND (r_s.shop_name LIKE ? OR r_s.name LIKE ? OR r_s.city LIKE ?)))";
+        $needle = '%' . $search . '%';
+        array_push($params, $needle, $needle, $needle, $needle, $needle, $needle, $needle);
+    }
 
     try {
         if ($orderId > 0) {
@@ -146,14 +152,36 @@ try {
 
     $notificationMessage = 'Your Order #' . ((string)($order['invoice_number'] ?: $order['order_number'] ?: $orderId)) . ' has been dispatched.';
     $notificationCreated = false;
-    $notify = $db->prepare("INSERT INTO notifications (user_id, type, message, related_id) VALUES (?, 'retailer', ?, ?)");
+    $hasPushSent = false;
+    try {
+        $colRes = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notifications' AND COLUMN_NAME = 'push_sent' LIMIT 1");
+        $hasPushSent = $colRes && $colRes->num_rows > 0;
+        if ($colRes) $colRes->free();
+    } catch (Throwable $ignored) {}
+    $pushHelperFile = __DIR__ . '/../../core/push_helper.php';
+    $canPushNow = is_file($pushHelperFile);
+    if ($canPushNow) {
+        require_once $pushHelperFile;
+        $canPushNow = function_exists('push_key_path') && function_exists('send_push') && push_key_path() !== null;
+    }
+    $notifySql = $hasPushSent
+        ? "INSERT INTO notifications (user_id, type, message, related_id, push_sent) VALUES (?, 'retailer', ?, ?, " . ($canPushNow ? '1' : '0') . ")"
+        : "INSERT INTO notifications (user_id, type, message, related_id) VALUES (?, 'retailer', ?, ?)";
+    $notify = $db->prepare($notifySql);
     $retailerUserId = (int)$order['user_id'];
     $notify->bind_param('isi', $retailerUserId, $notificationMessage, $orderId);
     $notify->execute();
     $notificationCreated = $notify->affected_rows === 1;
+    $notifyId = (int)$db->insert_id;
     $notify->close();
 
     $db->commit();
+    if ($canPushNow && $notificationCreated && $retailerUserId > 0) {
+        send_push($db, $retailerUserId, 'Order Dispatched', $notificationMessage, [
+            'notification_id' => $notifyId,
+            'related_id' => $orderId,
+        ]);
+    }
     ok([
         'order_id' => $orderId,
         'invoice_number' => $order['invoice_number'] ?? $order['order_number'] ?? null,

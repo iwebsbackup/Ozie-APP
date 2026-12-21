@@ -41,21 +41,12 @@ else $currentPage = substr($currentPage, 0, 100);
 // Resolve site root from /public_html/ozie-api/v1/retailer.
 $siteRoot = dirname(__DIR__, 3);
 $assistantFile = $siteRoot . DIRECTORY_SEPARATOR . 'ai-assistant.php';
-$privateConfig = dirname($siteRoot) . DIRECTORY_SEPARATOR . 'openai_config.php';
 if (!is_file($assistantFile) || !is_readable($assistantFile)) {
     error_log('[ozie-api-ai] Assistant engine file missing or unreadable.');
     fail('AI Assistant is not installed on the server.', 503);
 }
-$privateConfigReal = realpath($privateConfig);
-if ($privateConfigReal === false || !is_file($privateConfigReal) || !is_readable($privateConfigReal)) {
-    error_log('[ozie-api-ai] Private OpenAI configuration missing or unreadable.');
-    fail('AI Assistant is temporarily unavailable. Please contact the administrator.', 503);
-}
-require_once $privateConfigReal;
-if (!defined('OPENAI_API_KEY') || trim((string)OPENAI_API_KEY) === '') {
-    error_log('[ozie-api-ai] OPENAI_API_KEY is not configured in the private configuration file.');
-    fail('AI Assistant is temporarily unavailable. Please contact the administrator.', 503);
-}
+require_once dirname(__DIR__, 2) . '/core/openai.php';
+ozie_require_openai_key('AI Assistant is temporarily unavailable. Please contact the administrator.', 503);
 
 // API authentication is authoritative. Never accept identity/role from request body.
 if (session_status() !== PHP_SESSION_ACTIVE) session_start();

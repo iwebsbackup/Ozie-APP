@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import '../widgets/app_widgets.dart';
@@ -139,7 +139,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               onPressed: _openCart,
               icon: ValueListenableBuilder<int>(
                 valueListenable: CatalogTabState.cartCountNotifier,
-                builder: (_, count, __) => Badge(
+                builder: (_, count, _) => Badge(
                   isLabelVisible: count > 0,
                   label: Text('$count'),
                   child: const Icon(Icons.shopping_cart_outlined, color: AppColors.text),

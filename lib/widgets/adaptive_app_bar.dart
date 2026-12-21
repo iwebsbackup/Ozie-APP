@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'shining_border_button.dart';
@@ -41,6 +41,10 @@ class AdaptiveAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// Width of each icon button in [actions] (used for space maths).
   final double actionWidth;
 
+  /// Optional explicit total width reserved for [actions]. When null, falls
+  /// back to `actions.length * actionWidth`.
+  final double? actionsWidth;
+
   const AdaptiveAppBar({
     super.key,
     required this.title,
@@ -53,6 +57,7 @@ class AdaptiveAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.titleSpacing = 16,
     this.titleMinWidth = 112,
     this.actionWidth = 48,
+    this.actionsWidth,
   });
 
   @override
@@ -69,7 +74,7 @@ class AdaptiveAppBar extends StatelessWidget implements PreferredSizeWidget {
     final used = (leading != null ? 56.0 : 0.0) +
         titleSpacing +
         titleMinWidth +
-        actions.length * actionWidth +
+        (actionsWidth ?? actions.length * actionWidth) +
         12;
     final space = width - used;
 

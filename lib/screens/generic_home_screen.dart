@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import '../core/location_tracker.dart';
 import '../core/models.dart';
 import '../core/push_service.dart';
 import '../core/router.dart';
+import '../widgets/ai_header_assistant.dart';
 import '../widgets/app_widgets.dart';
 import 'notifications_screen.dart';
 
@@ -127,7 +128,6 @@ class _GenericHomeScreenState extends State<GenericHomeScreen>
         elevation: 0,
         titleSpacing: 16,
         title: const Row(
-          mainAxisSize: MainAxisSize.min,
           children: [
             AppLogoImage(size: 32, radius: 8),
             SizedBox(width: 10),
@@ -136,6 +136,16 @@ class _GenericHomeScreenState extends State<GenericHomeScreen>
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
                     color: AppColors.text)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: AiHeaderAssistant(),
+                ),
+              ),
+            ),
           ],
         ),
         actions: [
@@ -170,7 +180,7 @@ class _GenericHomeScreenState extends State<GenericHomeScreen>
               children: [
                 CircleAvatar(
                   radius: 36,
-                  backgroundColor: AppColors.blue.withOpacity(0.1),
+                  backgroundColor: AppColors.blue.withValues(alpha: 0.1),
                   child: Text(
                     u.displayName.substring(0, 1).toUpperCase(),
                     style: const TextStyle(

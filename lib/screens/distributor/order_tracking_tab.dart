@@ -1,5 +1,5 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
@@ -9,12 +9,11 @@ import 'distributor_widgets.dart';
 import 'order_detail_screen.dart';
 
 /// Distributor order lists backed by:
-///   mode 'orders'   -> GET  v1/distributor/orders    (approved orders)
-///   mode 'dispatch' -> GET  v1/distributor/dispatch  (paid + approved)
-///                      POST v1/distributor/dispatch  (Dispatch button)
+///   mode 'orders'   -> GET  v1/distributor/orders          (approved orders)
+///   mode 'dispatch' -> GET  v1/distributor/dispatch-orders (ready / dispatched)
+///                      POST v1/distributor/dispatch-orders (Dispatch button)
 ///
-/// Dispatch tab chips: Pending / Dispatched / All. Search is orders-mode only
-/// (the dispatch API has no search param).
+/// Dispatch tab filter: All / Dispatched / Pending. Search uses server `search`.
 class OrderTrackingTab extends StatefulWidget {
   /// Initial filter. Accepts old keys too: approved -> pending.
   final String initialTab;
@@ -89,6 +88,14 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
     _load();
   }
 
+  /// Called by the shell top-bar search. Empty string clears search.
+  void setQuery(String q) {
+    final v = q.trim();
+    if (v == _query) return;
+    _query = v;
+    _load();
+  }
+
   /// Called by the shell when the tab is opened again.
   void refresh() => _load(silent: true);
 
@@ -103,7 +110,7 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
       ? DistributorService.getApprovedOrders(
           status: 'approved', page: page, limit: _limit, search: _query)
       : DistributorService.getDispatchOrders(
-          status: _tab, page: page, limit: _limit);
+          status: _tab, page: page, limit: _limit, search: _query);
 
   Future<void> _load({bool silent = false}) async {
     final gen = ++_gen;
@@ -178,62 +185,32 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
   @override
   Widget build(BuildContext context) {
     return Column(children: [
-      if (_isOrders)
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: _SearchBox(
+          controller: _search,
+          hint: 'Invoice, retailer or city',
+          onSearch: (q) {
+            _query = q.trim();
+            _load();
+          },
+        ),
+      ),
+      if (!_isOrders && !widget.lockTab)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: _SearchBox(
-            controller: _search,
-            hint: 'Invoice, retailer or city',
-            onSearch: (q) {
-              _query = q.trim();
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: _FilterBar(
+            selected: _tab,
+            count: _loading ? null : _total,
+            onChanged: (k) {
+              if (k == _tab) return;
+              setState(() => _tab = k);
               _load();
             },
           ),
         ),
-      if (!_isOrders && !widget.lockTab) ...[
-        SizedBox(
-          height: 40,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: [
-              _chip('pending', 'Pending'),
-              _chip('dispatched', 'Dispatched'),
-              _chip('all', 'All'),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-      ],
       Expanded(child: _body()),
     ]);
-  }
-
-  Widget _chip(String key, String label) {
-    final sel = _tab == key;
-    // Dispatch API returns no per-status counts; show total on active chip.
-    final text = sel && !_loading ? '$label ($_total)' : label;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text(text),
-        selected: sel,
-        showCheckmark: false,
-        onSelected: (_) {
-          if (sel) return;
-          setState(() => _tab = key);
-          _load();
-        },
-        selectedColor: AppColors.blue,
-        backgroundColor: AppColors.card,
-        side: BorderSide(color: sel ? AppColors.blue : AppColors.border),
-        labelStyle: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: sel ? Colors.white : AppColors.text,
-        ),
-      ),
-    );
   }
 
   Widget _body() {
@@ -252,14 +229,23 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
                     icon: Icons.local_shipping_outlined,
                     text: _isOrders
                         ? 'No approved orders found.'
-                        : 'No orders to show.'),
+                        : (_query.isNotEmpty
+                            ? 'No orders match "$_query".'
+                            : switch (_tab) {
+                                'pending' => 'No pending orders to dispatch.',
+                                'dispatched' => 'No dispatched orders yet.',
+                                _ => 'No orders to show.',
+                              })),
               ],
             )
           : ListView.builder(
               controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
-                  16, 4, 16, 24 + MediaQuery.paddingOf(context).bottom),
+                  16,
+                  4,
+                  16,
+                  (_isOrders ? 24 : 110) + MediaQuery.paddingOf(context).bottom),
               itemCount: _items.length + 1,
               itemBuilder: (_, i) {
                 if (i == _items.length) {
@@ -284,16 +270,17 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
   Color _dispatchColor(FulfillOrder o) =>
       o.isDispatched ? AppColors.successText : kAmber;
 
-  Widget _line(IconData icon, String text) => Padding(
-        padding: const EdgeInsets.only(top: 6),
+  Widget _info(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(children: [
-          Icon(icon, size: 16, color: AppColors.muted),
-          const SizedBox(width: 6),
+          Icon(icon, size: 15, color: AppColors.muted),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                style: const TextStyle(
+                    fontSize: 12.5, color: AppColors.text)),
           ),
         ]),
       );
@@ -303,15 +290,22 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
         ? o.retailerName
         : '${o.retailerName} · ${o.city}';
     final paid = o.isPaid;
+    final shipLine =
+        [o.carrier, o.trackingNumber].whereType<String>().where((e) => e.isNotEmpty).join(' · ');
+    final dates = [
+      if (o.createdAt != null) 'Ordered ${o.createdAt}',
+      if (o.dispatchedAt != null) 'Dispatched ${o.dispatchedAt}',
+    ].join('  ·  ');
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
               builder: (_) => OrderDetailScreen(id: o.orderId, isPo: false)),
@@ -319,19 +313,23 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
+            // header: order no + dispatch status
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
                 child: Text(o.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: AppColors.text)),
               ),
+              const SizedBox(width: 8),
               StatusPill(
                   label: o.isDispatched ? 'Dispatched' : 'Pending',
                   color: _dispatchColor(o)),
             ]),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Row(children: [
               const Icon(Icons.storefront_outlined,
                   size: 16, color: AppColors.muted),
@@ -340,19 +338,36 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
                 child: Text(place,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style:
-                        const TextStyle(fontSize: 13, color: AppColors.text)),
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.muted)),
               ),
             ]),
-            if (o.isDispatched) ...[
-              if (o.carrier != null || o.trackingNumber != null)
-                _line(Icons.local_shipping_outlined,
-                    [o.carrier, o.trackingNumber].whereType<String>().join(' · ')),
-              if (o.warehouse != null)
-                _line(Icons.warehouse_outlined, o.warehouse!),
-              if (o.eta != null) _line(Icons.schedule, 'ETA ${o.eta}'),
+            // shipment box (dispatched only)
+            if (o.isDispatched &&
+                (shipLine.isNotEmpty || o.warehouse != null || o.eta != null)) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.inputBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(children: [
+                  if (shipLine.isNotEmpty)
+                    _info(Icons.local_shipping_outlined, shipLine),
+                  if (o.warehouse != null)
+                    _info(Icons.warehouse_outlined, o.warehouse!),
+                  if (o.eta != null) _info(Icons.schedule, 'ETA ${o.eta}'),
+                ]),
+              ),
             ],
-            const SizedBox(height: 12),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Divider(height: 1, color: AppColors.border),
+            ),
+            // footer: amount + payment
             Row(children: [
               Text(formatInr(o.total),
                   style: const TextStyle(
@@ -366,14 +381,11 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
                       : (o.paymentStatus.isEmpty ? 'Unpaid' : o.paymentStatus),
                   color: paid ? AppColors.successText : kAmber),
             ]),
-            const SizedBox(height: 8),
-            Text(
-              [
-                if (o.createdAt != null) 'Ordered ${o.createdAt}',
-                if (o.dispatchedAt != null) 'Dispatched ${o.dispatchedAt}',
-              ].join('  ·  '),
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
-            ),
+            if (dates.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(dates,
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+            ],
             if (!_isOrders && o.canDispatch) ...[
               const SizedBox(height: 12),
               SizedBox(
@@ -382,12 +394,72 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
                   onPressed: () => _openDispatch(o),
                   icon: const Icon(Icons.local_shipping_outlined, size: 18),
                   label: const Text('Dispatch'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
                 ),
               ),
             ],
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// Segmented filter: All | Dispatched | Pending (equal width).
+class _FilterBar extends StatelessWidget {
+  final String selected;
+  final int? count;
+  final ValueChanged<String> onChanged;
+  const _FilterBar(
+      {required this.selected, required this.count, required this.onChanged});
+
+  static const _opts = [
+    ('all', 'All'),
+    ('dispatched', 'Dispatched'),
+    ('pending', 'Pending'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.inputBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(children: [
+        for (final (key, label) in _opts)
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onChanged(key),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected == key ? AppColors.blue : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Text(
+                  selected == key && count != null ? '$label ($count)' : label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: selected == key ? Colors.white : AppColors.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }

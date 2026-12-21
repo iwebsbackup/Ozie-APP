@@ -1,13 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import '../core/api_client.dart';
 import '../core/pending_payments_models.dart';
 import '../core/razorpay_service.dart';
-import '../core/responsive.dart';
 import '../core/retailer_service.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/pagination_bar.dart';

@@ -1,101 +1,143 @@
 <?php
-/**
- * Ozie API — Distributor: salesman live list
- * GET v1/distributor/salesmen
- * Auth: Bearer (distributor / admin)
- * Returns every Active salesman with live status (moving / stop / offline),
- * last known position, last-active text. Same logic as web view-reports.php.
- */
-if (!defined('OZIE_API')) { http_response_code(403); exit('Direct access not permitted.'); }
+require_once __DIR__ . '/../../core/distributor_mobile_helpers.php';
+$ctx = dist_mobile_context();
+$db = $ctx['db'];
+$distId = (int)$ctx['distributor_id'];
+$distributorSalesmanId = (int)($ctx['profile']['salesman_id'] ?? 0);
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
-$user = require_auth();
-$db   = db();
-$type = strtolower((string) ($user['user_type'] ?? ''));
-if (!in_array($type, ['distributor', 'admin'], true)) {
-    fail('Access denied. Only distributor or admin allowed.', 403);
-}
+$assignedCondition = '1=1'; // admin-salesman.php lists the complete salesman table for distributor sessions.
 
-$hasHeading = false;
-try {
-    $hc = $db->query("SHOW COLUMNS FROM salesperson_tracking LIKE 'heading'");
-    $hasHeading = $hc && $hc->num_rows > 0;
-} catch (\Throwable $e) {}
+if ($method === 'GET') {
+    $salesmanId = max(0, (int)($_GET['salesman_id'] ?? $_GET['id'] ?? 0));
+    $search = trim((string)($_GET['search'] ?? ''));
+    $status = strtolower(trim((string)($_GET['status'] ?? '')));
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $limit = min(100, max(1, (int)($_GET['limit'] ?? 15)));
+    $offset = ($page - 1) * $limit;
 
-$build = function (int $level) use ($hasHeading) {
-    $pres = $level >= 1;
-    return "SELECT s.id AS salesman_id, s.user_id, s.name,
-                   t.latitude, t.longitude, t.speed, t.accuracy, t.created_at AS last_ping,
-                   UNIX_TIMESTAMP(t.created_at) AS last_ping_ts"
-        . ($hasHeading ? ", t.heading AS last_heading" : "")
-        . ($pres ? ", p.is_online AS p_online, p.updated_ts AS p_ts" : "")
-        . ($level >= 2 ? ", p.last_seen_ts AS p_seen" : "") . "
-            FROM salesman s
-            LEFT JOIN (
-                SELECT t1.* FROM salesperson_tracking t1
-                INNER JOIN (
-                    SELECT user_id, MAX(created_at) AS max_created
-                    FROM salesperson_tracking GROUP BY user_id
-                ) t2 ON t1.user_id = t2.user_id AND t1.created_at = t2.max_created
-            ) t ON s.user_id = t.user_id "
-        . ($pres ? "LEFT JOIN salesman_presence p ON p.user_id = s.user_id " : "") . "
-            WHERE s.status = 'Active'
-            ORDER BY s.name ASC";
-};
-
-$res = false;
-foreach ([2, 1, 0] as $lvl) {
-    try { $res = $db->query($build($lvl)); } catch (\Throwable $e) { $res = false; }
-    if ($res) break;
-}
-
-$out = [];
-$counts = ['moving' => 0, 'stop' => 0, 'offline' => 0];
-if ($res) {
-    while ($row = $res->fetch_assoc()) {
-        $status = 'offline';
-        $speed  = isset($row['speed']) ? (float) $row['speed'] : 0.0;
-        $lat = isset($row['latitude'])  ? (float) $row['latitude']  : null;
-        $lng = isset($row['longitude']) ? (float) $row['longitude'] : null;
-        $lastActive = 'Never';
-
-        if (!empty($row['last_ping'])) {
-            $pingTs = $row['last_ping_ts'] !== null ? (int) $row['last_ping_ts'] : strtotime($row['last_ping']);
-            $diff = max(0, time() - $pingTs);
-            if ($diff < 60)        $lastActive = 'Just now';
-            elseif ($diff < 3600)  $lastActive = floor($diff / 60) . ' mins ago';
-            elseif ($diff < 86400) $lastActive = floor($diff / 3600) . ' hrs ago';
-            else                   $lastActive = floor($diff / 86400) . ' days ago';
-            if ($diff <= 120) $status = ($speed > 0.05) ? 'moving' : 'stop';
-        }
-
-        if (array_key_exists('p_online', $row) && $row['p_online'] !== null) {
-            if ((int) $row['p_online'] === 0) {
-                $status = 'offline';
-            } elseif (!empty($row['p_seen']) && (int) $row['p_seen'] > 0) {
-                if ((time() - (int) $row['p_seen']) <= 120)      $status = ($speed > 0.05) ? 'moving' : 'stop';
-                elseif ((time() - (int) $row['p_ts']) <= 120)    $status = 'stop';
-                else                                              $status = 'offline';
-            } elseif ($status === 'offline' && (time() - (int) $row['p_ts']) <= 120) {
-                $status = 'stop';
-            }
-        }
-        $counts[$status]++;
-
-        $out[] = [
-            'id'          => (int) $row['salesman_id'],
-            'user_id'     => (int) $row['user_id'],
-            'name'        => (string) $row['name'],
-            'status'      => $status,
-            'speed'       => $speed,
-            'accuracy'    => isset($row['accuracy']) ? (float) $row['accuracy'] : null,
-            'last_active' => $lastActive,
-            'last_ping'   => $row['last_ping'],
-            'lat'         => $lat,
-            'lng'         => $lng,
-            'heading'     => ($status !== 'offline' && isset($row['last_heading']) && $row['last_heading'] !== null)
-                                ? (float) $row['last_heading'] : null,
-        ];
+    $where = [$assignedCondition];
+    $types = '';
+    $params = [];
+    if ($salesmanId > 0) { $where[] = 's.id = ?'; $types .= 'i'; $params[] = $salesmanId; }
+    if ($search !== '') {
+        $where[] = '(s.name LIKE ? OR s.email LIKE ? OR s.mobile LIKE ? OR CAST(s.id AS CHAR) LIKE ?)';
+        $like = '%' . $search . '%'; $types .= 'ssss'; array_push($params, $like, $like, $like, $like);
     }
+    if (in_array($status, ['active','inactive'], true)) { $where[] = 'LOWER(COALESCE(s.status,\'\')) = ?'; $types .= 's'; $params[] = $status; }
+    $whereSql = implode(' AND ', $where);
+
+    $count = $db->prepare("SELECT COUNT(DISTINCT s.id) AS total FROM salesman s WHERE {$whereSql}");
+    $countParams = $params; dist_mobile_bind($count, $types, $countParams); $count->execute();
+    $total = (int)($count->get_result()->fetch_assoc()['total'] ?? 0); $count->close();
+
+    $loginExpr = (dist_mobile_table_exists($db, 'login_history') && dist_mobile_column_exists($db, 'login_history', 'user_id'))
+        ? 'EXISTS(SELECT 1 FROM login_history lh WHERE lh.user_id=s.user_id)' : '0';
+    $retailerCountExpr = "(SELECT COUNT(*) FROM retailer r WHERE r.salesman_id=s.id AND r.distributor_id={$distId})";
+    $visitExpr = (dist_mobile_table_exists($db, 'salesman_visits') && dist_mobile_column_exists($db, 'salesman_visits', 'salesman_id'))
+        ? '(SELECT COUNT(*) FROM salesman_visits sv WHERE sv.salesman_id=s.id AND DATE(sv.visit_date)=CURDATE())' : '0';
+    $collectionExpr = (dist_mobile_table_exists($db, 'salesman_visits') && dist_mobile_column_exists($db, 'salesman_visits', 'amount') && dist_mobile_column_exists($db, 'salesman_visits', 'visit_purpose'))
+        ? "(SELECT COALESCE(SUM(sv.amount),0) FROM salesman_visits sv WHERE sv.salesman_id=s.id AND sv.visit_purpose='collection' AND DATE(sv.visit_date)=CURDATE())" : '0';
+
+    $sql = "SELECT s.id,s.user_id,s.name,s.email,s.mobile,s.address,s.state,s.city,s.status,s.photo,
+                   {$loginExpr} AS has_logged_in, {$retailerCountExpr} AS assigned_retailers,
+                   {$visitExpr} AS today_visits, {$collectionExpr} AS today_collections
+            FROM salesman s WHERE {$whereSql} ORDER BY s.id DESC LIMIT ? OFFSET ?";
+    $stmt = $db->prepare($sql);
+    $listParams = array_merge($params, [$limit, $offset]);
+    $listTypes = $types . 'ii';
+    dist_mobile_bind($stmt, $listTypes, $listParams);
+    $stmt->execute(); $res = $stmt->get_result(); $items = [];
+    while ($r = $res->fetch_assoc()) {
+        foreach (['id','user_id','assigned_retailers','today_visits'] as $k) $r[$k] = (int)($r[$k] ?? 0);
+        $r['today_collections'] = (float)($r['today_collections'] ?? 0);
+        $r['has_logged_in'] = (bool)$r['has_logged_in'];
+        $r['photo_url'] = !empty($r['photo']) ? dist_mobile_public_url('uploads/' . $r['photo']) : null;
+        $r['mobile_masked'] = (string)($r['mobile'] ?? '');
+        $r['permissions'] = ['can_view'=>true,'can_create'=>false,'can_update'=>true,'can_delete'=>false];
+        $items[] = $r;
+    }
+    $stmt->close();
+
+    if ($salesmanId > 0) {
+        if (!$items) fail('Salesman not found in this distributor team.', 404);
+        ok(['salesman'=>$items[0]], 'Salesman details loaded successfully.');
+    }
+    $activeCount = 0;
+    foreach ($items as $item) if (strtolower((string)$item['status']) === 'active') $activeCount++;
+    // Whole-team totals (ignore search/status filter) for the 3 stat cards.
+    $teamRes = $db->query("SELECT COUNT(*) AS all_total, COALESCE(SUM(LOWER(TRIM(COALESCE(status,'')))='active'),0) AS active_total FROM salesman s WHERE {$assignedCondition}");
+    $teamRow = $teamRes ? $teamRes->fetch_assoc() : [];
+    $teamAll = (int)($teamRow['all_total'] ?? 0);
+    $teamActive = (int)($teamRow['active_total'] ?? 0);
+    ok([
+        'summary'=>[
+            'total'=>$total,
+            'all_total'=>$teamAll,
+            'active'=>$teamActive,
+            'inactive'=>max(0,$teamAll-$teamActive),
+            'active_on_page'=>$activeCount,
+            'inactive_on_page'=>max(0,count($items)-$activeCount)
+        ],
+        'salesmen'=>$items,
+        'permissions'=>['can_view'=>true,'can_create'=>false,'can_update'=>true,'can_delete'=>false],
+        'pagination'=>['page'=>$page,'limit'=>$limit,'total'=>$total,'total_pages'=>(int)ceil($total/max(1,$limit))]
+    ], 'Salesmen loaded successfully.');
 }
 
-ok(['salesmen' => $out, 'counts' => $counts, 'total' => count($out)], 'Salesmen fetched.');
+if ($method === 'POST') {
+    $input = dist_mobile_input();
+    $action = strtolower(dist_mobile_str($input, 'action', 'update'));
+    if (!in_array($action, ['update','edit','update_salesman'], true)) {
+        fail('Distributor website allows salesman update only; create and delete are disabled.', 403);
+    }
+    $salesmanId = max(0, (int)($input['salesman_id'] ?? $input['id'] ?? 0));
+    if ($salesmanId < 1) fail('Valid salesman_id is required.', 422);
+    $verify = $db->prepare('SELECT s.id,s.user_id,s.mobile FROM salesman s WHERE s.id=? LIMIT 1');
+    $verify->bind_param('i', $salesmanId); $verify->execute();
+    $current = $verify->get_result()->fetch_assoc(); $verify->close();
+    if (!$current) fail('Salesman not found in this distributor team.', 404);
+
+    $name = dist_mobile_str($input, 'name');
+    $email = strtolower(dist_mobile_str($input, 'email'));
+    $address = dist_mobile_str($input, 'address');
+    $city = dist_mobile_str($input, 'city');
+    $state = dist_mobile_str($input, 'state');
+    $status = strtolower(dist_mobile_str($input, 'status', 'active'));
+    $newPassword = dist_mobile_str($input, 'password');
+    if ($name === '') fail('name is required.', 422);
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) fail('Enter a valid email address.', 422);
+    if (!in_array($status, ['active','inactive'], true)) fail('status must be active or inactive.', 422);
+    if ($newPassword !== '' && strlen($newPassword) < 6) fail('Password must contain at least 6 characters.', 422);
+
+    $hash = $newPassword !== '' ? password_hash($newPassword, PASSWORD_DEFAULT) : null;
+    $photoFile = null;
+    if (!empty($_FILES['filstor']['name'])) $photoFile = dist_mobile_upload('filstor', 'salesman', ['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp'], 5242880);
+    elseif (!empty($_FILES['photo']['name'])) $photoFile = dist_mobile_upload('photo', 'salesman', ['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp'], 5242880);
+    $db->begin_transaction();
+    try {
+        $u = $db->prepare('UPDATE users SET name=?,email=?,password=COALESCE(?,password) WHERE id=?');
+        $u->bind_param('sssi', $name, $email, $hash, $current['user_id']); $u->execute(); $u->close();
+        if ($hash !== null && $photoFile !== null) {
+            $s = $db->prepare('UPDATE salesman SET name=?,email=?,address=?,city=?,state=?,status=?,password=?,photo=? WHERE id=?');
+            $s->bind_param('ssssssssi', $name, $email, $address, $city, $state, $status, $hash, $photoFile, $salesmanId);
+        } elseif ($hash !== null) {
+            $s = $db->prepare('UPDATE salesman SET name=?,email=?,address=?,city=?,state=?,status=?,password=? WHERE id=?');
+            $s->bind_param('sssssssi', $name, $email, $address, $city, $state, $status, $hash, $salesmanId);
+        } elseif ($photoFile !== null) {
+            $s = $db->prepare('UPDATE salesman SET name=?,email=?,address=?,city=?,state=?,status=?,photo=? WHERE id=?');
+            $s->bind_param('sssssssi', $name, $email, $address, $city, $state, $status, $photoFile, $salesmanId);
+        } else {
+            $s = $db->prepare('UPDATE salesman SET name=?,email=?,address=?,city=?,state=?,status=? WHERE id=?');
+            $s->bind_param('ssssssi', $name, $email, $address, $city, $state, $status, $salesmanId);
+        }
+        $s->execute(); $s->close();
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollback(); error_log('[ozie-api distributor salesmen] '.$e->getMessage());
+        fail('Unable to update salesman. Please check server logs.', 500);
+    }
+    ok(['salesman_id'=>$salesmanId,'user_id'=>(int)$current['user_id'],'name'=>$name,'email'=>$email,'mobile'=>$current['mobile'],'status'=>$status], 'Salesman updated successfully.');
+}
+
+fail('Method not allowed.', 405);    

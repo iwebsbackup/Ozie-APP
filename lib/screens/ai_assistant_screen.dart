@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/ai_assistant_service.dart';
 import '../core/api_client.dart';
@@ -115,13 +115,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
         titleSpacing: 0,
         title: const Row(
           children: [
-            ClipOval(
-              child: Image(
-                image: AssetImage('assets/images/robot_logo.png'),
-                width: 32,
-                height: 32,
-                fit: BoxFit.cover,
-              ),
+            Image(
+              image: AssetImage('assets/images/robot_face.png'),
+              width: 34,
+              height: 34,
+              fit: BoxFit.contain,
             ),
             SizedBox(width: 10),
             Flexible(

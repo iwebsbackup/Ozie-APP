@@ -12,14 +12,14 @@ $token = input_str('token');
 $platform = substr(input_str('platform', ''), 0, 10);
 $action = strtolower(input_str('action', 'save'));
 
-if (strlen($token) > 255)
+if (strlen($token) > 512)
     fail('Invalid token.', 422);
 
 $db = db();
 $db->query("CREATE TABLE IF NOT EXISTS device_tokens (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
-  token VARCHAR(255) NOT NULL,
+  token VARCHAR(512) NOT NULL,
   platform VARCHAR(10) DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

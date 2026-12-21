@@ -103,32 +103,10 @@ if (session_status() === PHP_SESSION_NONE) {
 $_SESSION['user_id'] = $userId;
 $_SESSION['user_type'] = 'retailer';
 
-// ── 3. Load OpenAI Key (private config, outside public_html) ─
+// ── 3. Load OpenAI Key (private config or ozie-api/config.php) ─
 // Config file defines OPENAI_API_KEY. Load it BEFORE anything else defines the constant.
-$openaiConfigCandidates = [
-    '/var/www/ce53788d-8383-418a-b029-e9478ccb4ced/openai_config.php',
-    dirname(__DIR__, 4) . '/openai_config.php',
-    dirname(__DIR__, 3) . '/openai_config.php',
-];
-foreach ($openaiConfigCandidates as $cfgFile) {
-    if (is_file($cfgFile)) {
-        require_once $cfgFile;
-        break;
-    }
-}
-if (!defined('OPENAI_API_KEY') || trim((string) OPENAI_API_KEY) === '') {
-    $envKey = getenv('OPENAI_API_KEY');
-    if ($envKey) {
-        define('OPENAI_API_KEY', $envKey);
-    } else {
-        error_log('[Voice Order] OpenAI key not found. Tried: ' . implode(', ', $openaiConfigCandidates));
-        fail('OpenAI is not configured on the server.', 500);
-    }
-}
-// Some service code reads the OZIE_ name; keep both on the same key.
-if (!defined('OZIE_OPENAI_API_KEY')) {
-    define('OZIE_OPENAI_API_KEY', OPENAI_API_KEY);
-}
+require_once dirname(__DIR__, 2) . '/core/openai.php';
+ozie_require_openai_key('OpenAI is not configured on the server.', 500);
 
 $siteRoot = dirname(__DIR__, 3);
 $serviceFile = $siteRoot . '/voice-order/service.php';
@@ -289,19 +267,113 @@ try {
             fail('No items provided to confirm.', 422);
         }
 
-        $promoCode = trim((string) ($input['promo_code'] ?? ($input['coupon_code'] ?? '')));
-        $coupon = voice_order_confirm($conn, $userId, $rawItems, $promoCode);
+        $requestedByProduct = [];
+        foreach ($rawItems as $line) {
+            if (!is_array($line)) continue;
+            if (isset($line['matched']) && $line['matched'] === false) continue;
+            $pid = (int) ($line['product_id'] ?? $line['id'] ?? 0);
+            $qty = (int) ($line['quantity'] ?? $line['qty'] ?? $line['product_quantity'] ?? 0);
+            if ($pid <= 0 || $qty <= 0) continue;
+            $requestedByProduct[$pid] = ($requestedByProduct[$pid] ?? 0) + $qty;
+        }
 
-        // Fetch updated cart totals
+        $fetchCartQtyMap = static function (mysqli $db, int $uid): array {
+            $map = [];
+            $st = $db->prepare("SELECT product_id, SUM(product_quantity) AS qty FROM retailer_cart WHERE user_id = ? AND (is_return_claim = 0 OR is_return_claim IS NULL) GROUP BY product_id");
+            if ($st) {
+                $st->bind_param('i', $uid);
+                $st->execute();
+                $res = $st->get_result();
+                while ($res && ($row = $res->fetch_assoc())) {
+                    $map[(int) $row['product_id']] = (int) ($row['qty'] ?? 0);
+                }
+                $st->close();
+            }
+            return $map;
+        };
+
+        $beforeByProduct = $fetchCartQtyMap($conn, $userId);
+        $promoCode = trim((string) ($input['promo_code'] ?? ($input['coupon_code'] ?? '')));
+        $coupon = ['message' => 'The order was saved to your cart.'];
+        try {
+            $resCoupon = voice_order_confirm($conn, $userId, $rawItems, $promoCode);
+            if (is_array($resCoupon)) {
+                $coupon = $resCoupon;
+            }
+        } catch (\Throwable $confirmErr) {
+            error_log('[Voice Order Confirm Warning] ' . $confirmErr->getMessage());
+        }
+
+        // Ensure every matched line is persisted into retailer_cart even when
+        // the cart already had items or voice_order_confirm only updated session.
+        $afterByProduct = $fetchCartQtyMap($conn, $userId);
+        $missingByProduct = [];
+        foreach ($requestedByProduct as $pid => $reqQty) {
+            $expected = ($beforeByProduct[$pid] ?? 0) + $reqQty;
+            $current = $afterByProduct[$pid] ?? 0;
+            if ($current < $expected) {
+                $missingByProduct[$pid] = $expected - $current;
+            }
+        }
+
+        if (!empty($missingByProduct)) {
+            $sessId = session_id() ?: '';
+            $hasBillingCol = false;
+            $bcRes = $conn->query("SHOW COLUMNS FROM products LIKE 'billing_case'");
+            if ($bcRes && $bcRes->num_rows > 0) {
+                $hasBillingCol = true;
+            }
+            $prodSql = $hasBillingCol
+                ? "SELECT id, name, price, billing_case FROM products WHERE id = ? LIMIT 1"
+                : "SELECT id, name, price FROM products WHERE id = ? LIMIT 1";
+            $pStmt = $conn->prepare($prodSql);
+            $chkStmt = $conn->prepare("SELECT id, product_quantity FROM retailer_cart WHERE product_id = ? AND user_id = ? AND (is_return_claim = 0 OR is_return_claim IS NULL) LIMIT 1");
+            $updStmt = $conn->prepare("UPDATE retailer_cart SET product_quantity = ? WHERE id = ?");
+            $insStmt = $conn->prepare("INSERT INTO retailer_cart (session_id, user_id, product_id, product_name, price, product_quantity, is_return_claim) VALUES (?, ?, ?, ?, ?, ?, 0)");
+
+            foreach ($missingByProduct as $pid => $addQty) {
+                if (!$pStmt || !$chkStmt || !$updStmt || !$insStmt) break;
+                $pStmt->bind_param('i', $pid);
+                $pStmt->execute();
+                $pRow = $pStmt->get_result()->fetch_assoc();
+                if (!$pRow) continue;
+
+                $prodName = (string) ($pRow['name'] ?? 'Product');
+                $unitPrice = (float) ($pRow['price'] ?? 0);
+                if ($unitPrice <= 0 && $hasBillingCol) {
+                    $unitPrice = (float) ($pRow['billing_case'] ?? 0);
+                }
+
+                $chkStmt->bind_param('ii', $pid, $userId);
+                $chkStmt->execute();
+                $existing = $chkStmt->get_result()->fetch_assoc();
+                if ($existing) {
+                    $newQty = (int) $existing['product_quantity'] + $addQty;
+                    $cartRowId = (int) $existing['id'];
+                    $updStmt->bind_param('ii', $newQty, $cartRowId);
+                    $updStmt->execute();
+                } else {
+                    $insStmt->bind_param('siisdi', $sessId, $userId, $pid, $prodName, $unitPrice, $addQty);
+                    $insStmt->execute();
+                }
+            }
+            if ($pStmt) $pStmt->close();
+            if ($chkStmt) $chkStmt->close();
+            if ($updStmt) $updStmt->close();
+            if ($insStmt) $insStmt->close();
+        }
+
+        // Fetch updated cart totals (active cart items only)
         $cartTotals = [
             'items_count' => 0,
             'net_payable' => 0.0
         ];
-        $stCart = $conn->prepare("SELECT COUNT(id) as cnt, SUM(product_quantity * price) as total FROM retailer_cart WHERE user_id = ?");
+        $stCart = $conn->prepare("SELECT COUNT(id) as cnt, SUM(product_quantity * price) as total FROM retailer_cart WHERE user_id = ? AND (is_return_claim = 0 OR is_return_claim IS NULL)");
         $stCart->bind_param('i', $userId);
         $stCart->execute();
         $cRow = $stCart->get_result()->fetch_assoc();
         $stCart->close();
+
         if ($cRow) {
             $cartTotals['items_count'] = (int) ($cRow['cnt'] ?? 0);
             $cartTotals['net_payable'] = (float) ($cRow['total'] ?? 0.0);

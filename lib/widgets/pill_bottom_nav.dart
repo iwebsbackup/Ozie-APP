@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../core/responsive.dart';
 import 'app_widgets.dart';
 
 /// One tab of [PillBottomNav].
@@ -31,12 +30,21 @@ class PillBottomNav extends StatelessWidget {
   final List<PillNavItem> left; // exactly 2
   final List<PillNavItem> right; // exactly 2
   final VoidCallback onMicTap;
+
+  /// Optional row shown just above the bar, beside the mic bump (e.g. two
+  /// small pill buttons). It is laid out in the bar's width; keep the centre
+  /// ~84dp free for the bump. Null for no extra row.
+  final Widget? above;
   const PillBottomNav({
     super.key,
     required this.left,
     required this.right,
     required this.onMicTap,
+    this.above,
   }) : assert(left.length == 2 && right.length == 2);
+
+  static const double _aboveHeight = 40;
+  static const double _aboveSpacing = 6;
 
   static const double _micGap = 76;
 
@@ -91,10 +99,24 @@ class PillBottomNav extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.only(bottom: _systemLift(context)),
         child: SizedBox(
-          height: _NavBarShape.totalHeight + _bottomGap(context),
+          height: _NavBarShape.totalHeight +
+              _bottomGap(context) +
+              (above != null ? _aboveHeight + _aboveSpacing : 0),
           child: Stack(
             clipBehavior: Clip.none,
             children: [
+              if (above != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: _bottomGap(context) +
+                      _NavBarShape.barHeight +
+                      _aboveSpacing,
+                  height: _aboveHeight,
+                  child: Center(
+                    child: SizedBox(width: _barWidth(context), child: above),
+                  ),
+                ),
               Positioned(
                 left: 0,
                 right: 0,
@@ -174,7 +196,7 @@ class _MicButton extends StatelessWidget {
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: AppColors.blue.withOpacity(0.25),
+                color: AppColors.blue.withValues(alpha: 0.25),
                 blurRadius: 16,
                 offset: const Offset(0, 4),
               ),
@@ -307,13 +329,13 @@ class _NavBarPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final path = _navBarPath(size);
     canvas.drawShadow(path, const Color(0x40000000), 10, false);
-    canvas.drawPath(path, Paint()..color = AppColors.card.withOpacity(0.72));
+    canvas.drawPath(path, Paint()..color = AppColors.card.withValues(alpha: 0.72));
     canvas.drawPath(
       path,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
-        ..color = AppColors.border.withOpacity(0.9),
+        ..color = AppColors.border.withValues(alpha: 0.9),
     );
   }
 

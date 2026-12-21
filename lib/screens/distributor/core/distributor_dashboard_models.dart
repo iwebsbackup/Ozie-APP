@@ -1,4 +1,5 @@
 /// Models for GET v1/distributor/dashboard.
+library;
 
 double _d(dynamic v) => v == null ? 0 : (double.tryParse('$v') ?? 0);
 int _i(dynamic v) => v == null ? 0 : (int.tryParse('$v') ?? 0);

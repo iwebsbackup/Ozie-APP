@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api_client.dart';
@@ -17,7 +17,7 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.12),
+          color: color.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(20),
         ),
         child: Text(label,
@@ -132,7 +132,7 @@ class OrderFilterBar extends StatelessWidget {
               hint: hint,
               suffix: ValueListenableBuilder<TextEditingValue>(
                 valueListenable: controller,
-                builder: (_, v, __) => v.text.isEmpty
+                builder: (_, v, _) => v.text.isEmpty
                     ? IconButton(
                         icon: const Icon(Icons.search, size: 20),
                         onPressed: () => onSearch(controller.text),

@@ -82,7 +82,7 @@ function na_category(string $msg): string {
     if (stripos($msg, 'voice') !== false || stripos($msg, 'cart') !== false) return 'Cart/Voice';
     if (stripos($msg, 'scheme') !== false || stripos($msg, 'reward') !== false) return 'Scheme';
     if (stripos($msg, 'return') !== false) return 'Return';
-    if (stripos($msg, 'approved') !== false) return 'Order';
+    if (stripos($msg, 'approved') !== false || stripos($msg, 'draft order') !== false || stripos($msg, 'submitted for your review') !== false) return 'Order';
     return 'General';
 }
 
@@ -138,12 +138,16 @@ foreach ($list as $n) {
     $msg   = na_clean((string)$n['message']);
     $title = na_clean((string)($n['title'] ?? ''));
     if ($title === '') $title = na_title($msg);
+    $link = !empty($n['link']) ? $n['link'] : null;
+    if ($link === null && $userType === 'retailer' && (stripos($msg, 'draft order') !== false || stripos($msg, 'submitted for your review') !== false || stripos($title, 'new order for review') !== false)) {
+        $link = 'review_orders';
+    }
     $out[] = [
         'id'         => (int)$n['id'],
         'title'      => $title,
         'message'    => $msg,
         'image_url'  => !empty($n['image_url']) ? $n['image_url'] : null,
-        'link'       => !empty($n['link']) ? $n['link'] : null,
+        'link'       => $link,
         'type'       => $n['type'],
         'category'   => na_category($msg),
         'is_read'    => (bool)$n['is_read'],

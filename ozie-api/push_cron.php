@@ -59,6 +59,10 @@ if (empty($cols['push_sent'])) {
     exit("setup done: push_sent added, old rows marked sent\n");
 }
 
+if (push_key_path() === null) {
+    exit("firebase-service-account.json not found\n");
+}
+
 // ---- helpers ----
 const PUSH_COMMON_TYPES = ['general', '', 'voice_order', 'cart_reminder', 'scheme', 'return'];
 
@@ -161,6 +165,7 @@ function push_process_batch(mysqli $db): array
 
         // kisko jana chahiye (API ke rule ke hisaab se)
         $audience = null;
+        $ut = null;
         if ($uid > 0) {
             $ut = push_user_type($db, $uid);
             if ($ut === null || (!$isCommon && $type !== $ut)) {
@@ -191,8 +196,49 @@ function push_process_batch(mysqli $db): array
 
         // admin broadcast has its own title; old rows fall back to keyword title
         $title = push_clean_text((string) ($n['title'] ?? ''));
+
+        // Enrich distributor broadcast push notifications with photo/video/url/location
+        $rid = (int) ($n['related_id'] ?? 0);
+        if ($rid > 0 && $type === 'retailer') {
+            $bt = $db->query("SHOW TABLES LIKE 'distributor_broadcasts'");
+            if ($bt && $bt->num_rows > 0) {
+                $bs = $db->prepare("SELECT title, body, url, photo_url, video_url, location_url FROM distributor_broadcasts WHERE id = ? LIMIT 1");
+                if ($bs) {
+                    $bs->bind_param('i', $rid);
+                    $bs->execute();
+                    $bcast = $bs->get_result()->fetch_assoc();
+                    $bs->close();
+                    if ($bcast) {
+                        $bTitle = push_clean_text((string) ($bcast['title'] ?? ''));
+                        $bBody = push_clean_text((string) ($bcast['body'] ?? ''));
+                        $matches = ($title !== '' && $bTitle !== '' && $title === $bTitle)
+                            || ($bBody !== '' && $body === $bBody)
+                            || ($bTitle !== '' && stripos($body, $bTitle) === 0);
+                        if ($matches) {
+                            if ($title === '' && $bTitle !== '')
+                                $title = $bTitle;
+                            if (empty($data['image']) && !empty($bcast['photo_url']))
+                                $data['image'] = $bcast['photo_url'];
+                            if (!empty($bcast['video_url']))
+                                $data['video_url'] = $bcast['video_url'];
+                            if (!empty($bcast['location_url']))
+                                $data['location_url'] = $bcast['location_url'];
+                            if (empty($data['link'])) {
+                                $fallbackLink = $bcast['url'] ?: ($bcast['video_url'] ?: ($bcast['location_url'] ?: ''));
+                                if ($fallbackLink !== '')
+                                    $data['link'] = $fallbackLink;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if ($title === '')
             $title = push_title_for($body);
+        if (empty($data['link']) && ($type === 'retailer' || (($ut ?? '') === 'retailer')) && (stripos($body, 'draft order') !== false || stripos($body, 'submitted for your review') !== false || stripos($title, 'new order for review') !== false)) {
+            $data['link'] = 'review_orders';
+        }
 
         send_push($db, $uid, $title, $body, $data, $audience);
         $sent++;

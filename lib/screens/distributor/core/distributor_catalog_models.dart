@@ -1,4 +1,5 @@
 /// Models for GET v1/distributor/products (manufacturer catalog).
+library;
 
 double _d(dynamic v) => v == null ? 0 : (double.tryParse('$v') ?? 0);
 int _i(dynamic v) => v == null ? 0 : (int.tryParse('$v') ?? 0);
@@ -19,6 +20,7 @@ class CatalogProduct {
   final int stock;
   final String availability;
   final bool isOrderable;
+  final int cartQuantity;
 
   const CatalogProduct({
     required this.id,
@@ -35,6 +37,7 @@ class CatalogProduct {
     this.stock = 0,
     this.availability = '',
     this.isOrderable = false,
+    this.cartQuantity = 0,
   });
 
   factory CatalogProduct.fromJson(Map<String, dynamic> j) => CatalogProduct(
@@ -57,6 +60,7 @@ class CatalogProduct {
             ? (j['is_orderable'] == true || '${j['is_orderable']}' == '1')
             : (_s(j['availability_status']).toLowerCase() == 'available' &&
                 _i(j['stock']) > 0),
+        cartQuantity: _i(j['cart_quantity']),
       );
 
   /// "500ml · Bottle" style pack line (empty when nothing known).
@@ -66,6 +70,13 @@ class CatalogProduct {
       ].join(' · ');
 
   bool get hasDiscount => mrpCase > billingCase && billingCase > 0;
+
+  int get discountPct {
+    if (!hasDiscount) return 0;
+    return (((mrpCase - billingCase) / mrpCase) * 100).round().clamp(0, 99);
+  }
+
+  bool get isLowStock => isOrderable && stock > 0 && stock <= 5;
 }
 
 class CatalogOption {

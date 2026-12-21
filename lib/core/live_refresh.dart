@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// App-wide "data changed on server" signal. Push (FCM) bumps it, screens that

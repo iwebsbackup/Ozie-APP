@@ -4,7 +4,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 // import 'package:flutter/foundation.dart' show kReleaseMode; // only for DeviceLab
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'firebase_options.dart';
@@ -13,18 +13,21 @@ import 'core/config.dart';
 import 'core/debug_log.dart';
 import 'core/location_tracker.dart';
 import 'core/push_service.dart';
-import 'core/responsive.dart';
 import 'core/router.dart';
 import 'core/test_mode.dart';
 import 'screens/login_screen.dart';
 import 'screens/splash_screen.dart';
-import 'widgets/ai_assistant_fab.dart';
 import 'widgets/app_widgets.dart';
 
 /// Background / killed state mein push aane pe chalta hai. Top-level hona zaroori.
 @pragma('vm:entry-point')
 Future<void> _firebaseBgHandler(RemoteMessage message) async {
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    }
+  } catch (_) {}
+  await PushService.showBackgroundDataMessage(message);
 }
 
 Future<void> main() async {
@@ -57,12 +60,14 @@ Future<void> main() async {
   // Salesman background location service (config only; starts after salesman login)
   try {
     await LocationTracker.initialize();
+    DebugLog.log('location tracker initialized', tag: 'APP');
   } catch (e, st) {
     DebugLog.error('tracker init', e, st);
   }
 
   // Token expired / revoked -> back to login from anywhere.
   ApiClient.instance.onUnauthorized = () {
+    DebugLog.warn('onUnauthorized -> redirecting to LoginScreen', tag: 'AUTH');
     navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (route) => false,
@@ -70,6 +75,7 @@ Future<void> main() async {
   };
 
   await TestMode.load();
+  DebugLog.log('app ready (baseUrl=${AppConfig.baseUrl}, testMode=${TestMode.enabled.value})', tag: 'APP');
 
   // Device Lab disabled. To bring it back: uncomment this block, remove the
   // plain runApp below, and uncomment device_lab in pubspec.yaml + import above.
@@ -91,7 +97,7 @@ class OzieApp extends StatelessWidget {
       title: 'Ozie',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
-      navigatorObservers: [AiFabNavigatorObserver()],
+      navigatorObservers: [DebugNavigatorObserver()],
       theme: buildTheme(),
       // locale: DeviceLab.localeOf(context),
       builder: (context, child) {
@@ -104,18 +110,10 @@ class OzieApp extends StatelessWidget {
         //     ),
         //   ),
         // );
-        return Stack(
-          textDirection: TextDirection.ltr,
-          fit: StackFit.expand,
-          children: [
-            DebugBoxOverlay(
-              child: ResponsiveScope(
-                child: child ?? const SizedBox.shrink(),
-              ),
-            ),
-            // Floating "AI Business Assistant" button (logged-in users only).
-            const AiAssistantFab(),
-          ],
+        return DebugBoxOverlay(
+          child: ResponsiveScope(
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       home: const SplashScreen(),

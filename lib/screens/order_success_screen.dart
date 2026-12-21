@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/models.dart';
@@ -85,11 +85,11 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen>
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 350),
-        pageBuilder: (_, __, ___) => WhereIsMyOrderScreen(
+        pageBuilder: (_, _, _) => WhereIsMyOrderScreen(
           placed: widget.result,
           fallbackMethod: widget.fallbackMethod,
         ),
-        transitionsBuilder: (_, anim, __, child) =>
+        transitionsBuilder: (_, anim, _, child) =>
             FadeTransition(opacity: anim, child: child),
       ),
     );

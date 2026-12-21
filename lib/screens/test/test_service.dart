@@ -181,7 +181,7 @@ class TestService {
           'assignment_id': assignmentId,
           'latitude': lat,
           'longitude': lng,
-          if (heading != null) 'heading': heading,
+          'heading': ?heading,
         },
         tokenOverride: token);
   }

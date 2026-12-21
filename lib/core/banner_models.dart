@@ -1,5 +1,6 @@
 /// Promo banners (retailer).
 /// API: GET/POST v1/retailer/banners.
+library;
 
 String _bnStr(dynamic v) => v == null ? '' : '$v'.trim();
 

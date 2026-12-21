@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
 import '../core/banner_models.dart';
-import '../core/responsive.dart';
 import '../core/retailer_service.dart';
 import 'app_widgets.dart';
 
@@ -101,7 +100,7 @@ class _PromoBannerCarouselState extends State<PromoBannerCarousel> {
               child: Image.network(
                 b.mediaUrl,
                 fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const SizedBox(
+                errorBuilder: (_, _, _) => const SizedBox(
                   height: 200,
                   child: Center(
                     child: Icon(Icons.image_outlined,
@@ -219,7 +218,7 @@ class _BannerTile extends StatelessWidget {
                 loadingBuilder: (_, child, progress) => progress == null
                     ? child
                     : const ColoredBox(color: AppColors.border),
-                errorBuilder: (_, __, ___) => const Center(
+                errorBuilder: (_, _, _) => const Center(
                   child: Icon(Icons.image_outlined,
                       size: 40, color: AppColors.muted),
                 ),
@@ -337,7 +336,7 @@ class _OfferSheetState extends State<_OfferSheet> {
                     : Image.network(
                         b.mediaUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
+                        errorBuilder: (_, _, _) =>
                             const ColoredBox(color: AppColors.border),
                       ),
               ),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// qty == 0  -> white box with "+"
 /// qty  > 0  -> colored pill with  -  qty  +

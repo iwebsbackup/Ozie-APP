@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
@@ -73,7 +73,7 @@ class _SalesmanTrackingScreenState extends State<SalesmanTrackingScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: c.withOpacity(0.10),
+            color: c.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Column(children: [
@@ -155,7 +155,7 @@ class _SalesmanTrackingScreenState extends State<SalesmanTrackingScreen> {
               builder: (_) => SalesmanTrackMapScreen(salesman: s)),
         ),
         leading: CircleAvatar(
-          backgroundColor: AppColors.blue.withOpacity(0.1),
+          backgroundColor: AppColors.blue.withValues(alpha: 0.1),
           child: Text(
             s.name.isEmpty ? '?' : s.name[0].toUpperCase(),
             style: const TextStyle(
@@ -171,7 +171,7 @@ class _SalesmanTrackingScreenState extends State<SalesmanTrackingScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: c.withOpacity(0.12),
+              color: c.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(statusLabel(s.status),

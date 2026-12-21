@@ -15,18 +15,42 @@ function push_key_path(): ?string
 {
     // Option 1: fixed path (recommended). Set it here once.
     $fixed = '/var/www/ce53788d-8383-418a-b029-e9478ccb4ced/secrets/firebase-service-account.json';
-    if ($fixed !== '' && is_file($fixed))
+    if ($fixed !== '' && @is_file($fixed) && @is_readable($fixed))
         return $fixed;
 
-    // Option 2: search parent folders for /secrets/firebase-service-account.json
+    // Option 2: search parent folders for /secrets/firebase-service-account.json or firebase-service-account.json
     $dir = __DIR__;
     for ($i = 0; $i < 8; $i++) {
         $p = $dir . '/secrets/firebase-service-account.json';
-        if (is_file($p))
+        if (@is_file($p) && @is_readable($p))
             return $p;
-        $dir = dirname($dir);
+        $direct = $dir . '/firebase-service-account.json';
+        if (@is_file($direct) && @is_readable($direct))
+            return $direct;
+        $parent = dirname($dir);
+        if ($parent === $dir)
+            break;
+        $dir = $parent;
     }
     return null;
+}
+
+/** Normalize image URL for FCM v1 (must be valid public http/https URL, else omitted). */
+function push_normalize_image_url(string $raw): string
+{
+    $s = trim($raw);
+    if ($s === '')
+        return '';
+    if (!preg_match('#^https?://#i', $s)) {
+        $host = preg_replace('/[^a-zA-Z0-9.:-]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'demo.orderezee.com'));
+        if ($host === '')
+            $host = 'demo.orderezee.com';
+        $s = 'https://' . $host . '/' . ltrim($s, '/');
+    }
+    $s = str_replace(' ', '%20', $s);
+    if (!filter_var($s, FILTER_VALIDATE_URL))
+        return '';
+    return $s;
 }
 
 function push_b64u(string $s): string
@@ -81,13 +105,15 @@ function push_access_token(array $sa): ?string
 }
 
 /**
- * Send push to all devices of a user.
- * $userId = 0 -> broadcast: $audienceType null = every device,
- *                otherwise only users whose users.user_type = $audienceType.
- * Returns number of successful sends.
+ * Core token-list sender used by send_push() and send_push_users().
+ * Reuses OAuth token and cURL handle across all target devices.
  */
-function send_push(mysqli $db, int $userId, string $title, string $body, array $data = [], ?string $audienceType = null): int
+function send_push_tokens(mysqli $db, array $tokens, string $title, string $body, array $data = []): int
 {
+    $tokens = array_values(array_unique(array_filter(array_map('strval', $tokens), static fn($t) => $t !== '')));
+    if (!$tokens)
+        return 0;
+
     try {
         $keyFile = push_key_path();
         if (!$keyFile) {
@@ -104,6 +130,123 @@ function send_push(mysqli $db, int $userId, string $title, string $body, array $
             return 0;
         }
 
+        // FCM data values must be strings
+        $dataStr = [];
+        foreach ($data as $k => $v)
+            $dataStr[(string) $k] = (string) $v;
+        $dataStr['click_action'] = 'FLUTTER_NOTIFICATION_CLICK';
+
+        // optional big picture (public https url, <1MB)
+        $image = push_normalize_image_url(isset($data['image']) ? (string) $data['image'] : '');
+        unset($dataStr['image']);
+        $notif = ['title' => $title, 'body' => $body];
+        if ($image !== '') {
+            $notif['image'] = $image;
+            $dataStr['image'] = $image;
+        }
+
+        $url = 'https://fcm.googleapis.com/v1/projects/' . $sa['project_id'] . '/messages:send';
+        $sent = 0;
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $at,
+                'Content-Type: application/json',
+            ],
+            CURLOPT_TIMEOUT => 10,
+        ]);
+
+        foreach ($tokens as $t) {
+            $payload = [
+                'message' => [
+                    'token' => $t,
+                    'notification' => $notif,
+                    'data' => $dataStr,
+                    'android' => [
+                        'priority' => 'HIGH',
+                        'notification' => [
+                            'channel_id' => 'ozie_default',
+                            'sound' => 'default',
+                            'default_sound' => true,
+                            'default_vibrate_timings' => true,
+                            'notification_priority' => 'PRIORITY_HIGH',
+                            'visibility' => 'PUBLIC',
+                        ],
+                    ],
+                    'apns' => [
+                        'headers' => ['apns-priority' => '10'],
+                        'payload' => ['aps' => ['sound' => 'default', 'mutable-content' => 1]],
+                    ],
+                ]
+            ];
+
+            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+            $res = (string) curl_exec($ch);
+            $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+            if ($http === 200) {
+                $sent++;
+                continue;
+            }
+
+            // Dead token -> delete from DB
+            if ($http === 404 || $http === 400) {
+                $j = json_decode($res, true);
+                $status = $j['error']['status'] ?? '';
+                $code = $j['error']['details'][0]['errorCode'] ?? '';
+                if ($status === 'NOT_FOUND' || $code === 'UNREGISTERED') {
+                    $d = $db->prepare("DELETE FROM device_tokens WHERE token = ?");
+                    if ($d) {
+                        $d->bind_param('s', $t);
+                        $d->execute();
+                        $d->close();
+                    }
+                    continue;
+                }
+            }
+            error_log("[push] fcm $http: $res");
+        }
+        curl_close($ch);
+        return $sent;
+    } catch (\Throwable $e) {
+        error_log('[push] ' . $e->getMessage());
+        return 0;
+    }
+}
+
+/**
+ * Send push to all devices of multiple specific users in a single batch.
+ */
+function send_push_users(mysqli $db, array $userIds, string $title, string $body, array $data = []): int
+{
+    try {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $userIds), static fn($id) => $id > 0)));
+        if (!$ids)
+            return 0;
+        $in = implode(',', $ids);
+        $tokens = [];
+        $r = $db->query("SELECT token FROM device_tokens WHERE user_id IN ($in)");
+        while ($r && ($row = $r->fetch_assoc()))
+            $tokens[] = $row['token'];
+        return send_push_tokens($db, $tokens, $title, $body, $data);
+    } catch (\Throwable $e) {
+        error_log('[push] ' . $e->getMessage());
+        return 0;
+    }
+}
+
+/**
+ * Send push to all devices of a user.
+ * $userId = 0 -> broadcast: $audienceType null = every device,
+ *                otherwise only users whose users.user_type = $audienceType.
+ * Returns number of successful sends.
+ */
+function send_push(mysqli $db, int $userId, string $title, string $body, array $data = [], ?string $audienceType = null): int
+{
+    try {
         // tokens
         $tokens = [];
         if ($userId > 0) {
@@ -128,77 +271,7 @@ function send_push(mysqli $db, int $userId, string $title, string $body, array $
             while ($r && ($row = $r->fetch_assoc()))
                 $tokens[] = $row['token'];
         }
-        if (!$tokens)
-            return 0;
-
-        // FCM data values must be strings
-        $dataStr = [];
-        foreach ($data as $k => $v)
-            $dataStr[(string) $k] = (string) $v;
-        $dataStr['click_action'] = 'FLUTTER_NOTIFICATION_CLICK';
-
-        // optional big picture (public https url, <1MB)
-        $image = isset($data['image']) ? trim((string) $data['image']) : '';
-        unset($dataStr['image']);
-        $notif = ['title' => $title, 'body' => $body];
-        if ($image !== '') {
-            $notif['image'] = $image;
-            $dataStr['image'] = $image;
-        }
-
-        $url = 'https://fcm.googleapis.com/v1/projects/' . $sa['project_id'] . '/messages:send';
-        $sent = 0;
-
-        foreach (array_unique($tokens) as $t) {
-            $payload = [
-                'message' => [
-                    'token' => $t,
-                    'notification' => $notif,
-                    'data' => $dataStr,
-                    'android' => [
-                        'priority' => 'high',
-                        'notification' => ['channel_id' => 'ozie_default'],
-                    ],
-                    'apns' => ['payload' => ['aps' => ['sound' => 'default']]],
-                ]
-            ];
-
-            $ch = curl_init($url);
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_HTTPHEADER => [
-                    'Authorization: Bearer ' . $at,
-                    'Content-Type: application/json',
-                ],
-                CURLOPT_TIMEOUT => 10,
-            ]);
-            $res = (string) curl_exec($ch);
-            $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
-
-            if ($http === 200) {
-                $sent++;
-                continue;
-            }
-
-            // Dead token -> delete from DB
-            if ($http === 404 || $http === 400) {
-                $j = json_decode($res, true);
-                $status = $j['error']['status'] ?? '';
-                $code = $j['error']['details'][0]['errorCode'] ?? '';
-                if ($status === 'NOT_FOUND' || $code === 'UNREGISTERED') {
-                    $d = $db->prepare("DELETE FROM device_tokens WHERE token = ?");
-                    $d->bind_param('s', $t);
-                    $d->execute();
-                    $d->close();
-                    continue;
-                }
-            }
-            error_log("[push] fcm $http: $res");
-        }
-        return $sent;
+        return send_push_tokens($db, $tokens, $title, $body, $data);
     } catch (\Throwable $e) {
         error_log('[push] ' . $e->getMessage());
         return 0;

@@ -15,6 +15,8 @@ $routes = [
     'POST v1/auth/forgot-password'   => 'v1/auth/forgot_password.php',
     'POST v1/auth/reset-password'    => 'v1/auth/reset_password.php',
     'POST v1/auth/change-password'   => 'v1/auth/change_password.php',
+    'POST v1/auth/device-token'      => 'v1/auth/device_token.php',
+    'POST v1/auth/device_token'      => 'v1/auth/device_token.php',
 
     // --- onboarding
     'POST v1/onboarding/verify-code' => 'v1/onboarding/verify_code.php',
@@ -24,6 +26,7 @@ $routes = [
 
     // --- dashboard
     'GET  v1/dashboard/retailer'     => 'v1/dashboard/retailer.php',
+    'GET  v1/retailer/dashboard'     => 'v1/dashboard/retailer.php', // mobile dashboard alias
     'GET  v1/dashboard/distributor'  => 'v1/dashboard/distributor.php',
     // Distributor dashboard aliases (both naming conventions supported).
     'GET  v1/distributor/dashboard' => 'v1/dashboard/distributor.php',
@@ -75,7 +78,10 @@ $routes = [
     'GET  v1/distributor/dispatch'             => 'v1/distributor/dispatch.php',
     'POST v1/distributor/dispatch'             => 'v1/distributor/dispatch.php',
     'GET  v1/distributor/dispatch-orders'      => 'v1/distributor/dispatch.php',
+    'POST v1/distributor/dispatch-orders'      => 'v1/distributor/dispatch.php',
     'POST v1/distributor/dispatch/confirm'     => 'v1/distributor/dispatch.php',
+    'GET  v1/distributor/received-history'     => 'v1/distributor/received_history.php',
+    'GET  v1/distributor/received-history/detail' => 'v1/distributor/received_history.php',
 
     // --- distributor profile
     'GET  v1/distributor/profile'         => 'v1/distributor/profile.php',
@@ -93,6 +99,45 @@ $routes = [
     'GET  v1/distributor/analytics' => 'v1/distributor/reports.php',
     'GET  v1/analytics/distributor' => 'v1/distributor/reports.php',
     'GET  v1/dashboard/distributor/reports' => 'v1/distributor/reports.php',
+
+    // --- distributor Flutter management APIs (scoped to the authenticated distributor)
+    'GET  v1/distributor/retailers'          => 'v1/distributor/retailers.php',
+    'POST v1/distributor/retailers'          => 'v1/distributor/retailers.php',
+    'GET  v1/distributor/manage-retailers'   => 'v1/distributor/retailers.php',
+    'POST v1/distributor/manage-retailers'   => 'v1/distributor/retailers.php',
+    'GET  v1/distributor/salesmen'           => 'v1/distributor/salesmen.php',
+    'POST v1/distributor/salesmen'          => 'v1/distributor/salesmen.php',
+    'GET  v1/distributor/manage-salesmen'    => 'v1/distributor/salesmen.php',
+    'POST v1/distributor/manage-salesmen'   => 'v1/distributor/salesmen.php',
+    'GET  v1/distributor/payments'            => 'v1/distributor/payments.php',
+    'POST v1/distributor/payments'            => 'v1/distributor/payments.php',
+    'GET  v1/distributor/pending-payments'    => 'v1/distributor/payments.php',
+    'GET  v1/distributor/manage-payments'     => 'v1/distributor/payments.php',
+    'POST v1/distributor/manage-payments'     => 'v1/distributor/payments.php',
+    // Distributor WhatsApp reports (campaign + direct chat + voice logs).
+    'GET  v1/distributor/whatsapp-reports' => 'v1/distributor/whatsapp_reports.php',
+    'GET  v1/distributor/whatsapp-report'  => 'v1/distributor/whatsapp_reports.php',
+    // Distributor Broadcast to Retailers (category A/B/C/D or individual).
+    'GET  v1/distributor/broadcast'               => 'v1/distributor/broadcast.php',
+    'POST v1/distributor/broadcast'               => 'v1/distributor/broadcast.php',
+    'GET  v1/distributor/broadcast-notifications' => 'v1/distributor/broadcast.php',
+    'POST v1/distributor/broadcast-notifications' => 'v1/distributor/broadcast.php',
+    // Retailer registration/onboarding form history submitted by assigned salesmen.
+    'GET  v1/distributor/retailer-form-history' => 'v1/distributor/retailer_form_history.php',
+    'GET  v1/distributor/retailer-history'      => 'v1/distributor/retailer_form_history.php',
+    // Manual invoice creation follows create_invoice.php (order + invoice + detail rows).
+    'GET  v1/distributor/create-invoice' => 'v1/distributor/create_invoice.php',
+    'POST v1/distributor/create-invoice' => 'v1/distributor/create_invoice.php',
+    'GET  v1/distributor/create_invoice' => 'v1/distributor/create_invoice.php',
+    'POST v1/distributor/create_invoice' => 'v1/distributor/create_invoice.php',
+    'GET  v1/distributor/support-tickets'     => 'v1/distributor/support_tickets.php',
+    'POST v1/distributor/support-tickets'     => 'v1/distributor/support_tickets.php',
+    'GET  v1/distributor/support'             => 'v1/distributor/support_tickets.php',
+    'POST v1/distributor/support'             => 'v1/distributor/support_tickets.php',
+    'GET  v1/distributor/notifications'       => 'v1/distributor/notifications.php',
+    'POST v1/distributor/notifications'       => 'v1/distributor/notifications.php',
+    'GET  v1/distributor/notification'        => 'v1/distributor/notifications.php',
+    'POST v1/distributor/notification'        => 'v1/distributor/notifications.php',
 
     // --- profile
     'GET  v1/profile/get'            => 'v1/profile/get.php',
@@ -124,6 +169,16 @@ $routes = [
     'GET  v1/retailer/reports'          => 'v1/retailer/reports.php',
     'GET  v1/retailer/ai-assistant'    => 'v1/retailer/ai_assistant.php',
     'POST v1/retailer/ai-assistant'    => 'v1/retailer/ai_assistant.php',
+    'GET  v1/retailer/voice-order'     => 'v1/retailer/voice_order.php',
+    'POST v1/retailer/voice-order'     => 'v1/retailer/voice_order.php',
+    'GET  v1/retailer/voice_order'     => 'v1/retailer/voice_order.php',
+    'POST v1/retailer/voice_order'     => 'v1/retailer/voice_order.php',
+    'GET  v1/salesman/voice_order'     => 'v1/salesman/voice_order.php',
+    'POST v1/salesman/voice_order'     => 'v1/salesman/voice_order.php',
+    'GET  v1/salesman/voice-order'     => 'v1/salesman/voice_order.php',
+    'POST v1/salesman/voice-order'     => 'v1/salesman/voice_order.php',
+    'GET  v1/salesman/cart'            => 'v1/salesman/cart.php',
+    'POST v1/salesman/cart'            => 'v1/salesman/cart.php',
     'GET  v1/retailer/return-history'   => 'v1/retailer/return_history.php',
     'POST v1/retailer/return-history'   => 'v1/retailer/return_history.php',
     'GET  v1/retailer/invoice-view'      => 'v1/retailer/invoice_view.php',
@@ -131,6 +186,7 @@ $routes = [
     'POST v1/retailer/notifications'     => 'v1/retailer/notifications.php',
     'GET  v1/retailer/support-tickets'   => 'v1/retailer/support_tickets.php',
     'POST v1/retailer/support-tickets'   => 'v1/retailer/support_tickets.php',
+    'POST v1/salesman/retailer-forms'    => 'v1/salesman/retailer_forms.php',
     'GET  v1/profile/profile'            => 'v1/profile/profile.php',
     'POST v1/profile/profile'            => 'v1/profile/profile.php',
     'GET  v1/retailer/cart'      => 'v1/retailer/cart.php',

@@ -4,7 +4,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'api_client.dart';
 import 'config.dart';
-import 'debug_log.dart';
 import 'location_tracker.dart';
 import 'models.dart';
 import 'push_service.dart';
@@ -25,17 +24,11 @@ class AuthService {
     final data = _dataOf(res);
     final token = data['token'];
     if (token is! String || token.isEmpty) {
-      DebugLog.warn('loginResult missing token in response', tag: 'AUTH');
       throw ApiException('Unexpected server response.');
     }
     await _api.saveToken(token);
-    final session = Session.fromData(data);
-    DebugLog.log(
-      'logged in id=${session.user.id} type=${session.user.userType} next=${session.nextScreen}',
-      tag: 'AUTH',
-    );
     unawaited(PushService.register(force: true));
-    return session;
+    return Session.fromData(data);
   }
 
   static Future<Session> login(String loginId, String password) async {
@@ -123,26 +116,13 @@ class AuthService {
     return (res['message'] as String?) ?? 'New code sent.';
   }
 
-  static Future<Session> me({
-    Duration? receiveTimeout,
-    bool triggerOnUnauthorized = true,
-  }) async {
-    final res = await _api.get(
-      'v1/auth/me',
-      receiveTimeout: receiveTimeout,
-      triggerOnUnauthorized: triggerOnUnauthorized,
-    );
+  static Future<Session> me() async {
+    final res = await _api.get('v1/auth/me');
     unawaited(PushService.register());
-    final session = Session.fromData(_dataOf(res));
-    DebugLog.log(
-      'me() id=${session.user.id} type=${session.user.userType} next=${session.nextScreen}',
-      tag: 'AUTH',
-    );
-    return session;
+    return Session.fromData(_dataOf(res));
   }
 
   static Future<void> logout() async {
-    DebugLog.log('logout started', tag: 'AUTH');
     await LocationTracker.stop();
     await PushService.unregister(); // token abhi valid hai, pehle hatao
     try {

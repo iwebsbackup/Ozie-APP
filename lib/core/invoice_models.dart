@@ -40,20 +40,14 @@ class InvoiceListItem {
   });
 
   factory InvoiceListItem.fromJson(Map<String, dynamic> j) => InvoiceListItem(
-        id: _invInt(j['id'] ?? j['invoice_id']),
+        id: _invInt(j['id']),
         invoiceNumber: (j['invoice_number'] ?? '').toString(),
-        customerName: (j['customer_name'] ??
-                j['shop_name'] ??
-                j['retailer_name'] ??
-                '')
-            .toString(),
-        subtotal: _invDouble(
-          j['subtotal'] ?? j['total_amount'] ?? j['grand_total'] ?? j['total'],
-        ),
+        customerName: (j['customer_name'] ?? '').toString(),
+        subtotal: _invDouble(j['subtotal']),
         paymentStatus: (j['payment_status'] ?? '').toString(),
         paymentMethod: _invStr(j['payment_method']),
-        createdAt: _invStr(j['created_at'] ?? j['invoice_date']),
-        pdfUrl: _invStr(j['pdf_url'] ?? j['invoice_pdf_url']),
+        createdAt: _invStr(j['created_at']),
+        pdfUrl: _invStr(j['pdf_url']),
       );
 }
 
@@ -73,14 +67,13 @@ class InvoicesPage {
 
   factory InvoicesPage.fromJson(Map<String, dynamic> j) {
     final pg = _invMap(j['pagination']);
-    final rawList = j['invoices'] ?? j['items'] ?? j['rows'];
-    final list = rawList is List ? rawList : const [];
-    final page = _invInt(pg['page'] ?? pg['current_page']);
+    final list = j['invoices'] is List ? j['invoices'] as List : const [];
+    final page = _invInt(pg['page']);
     final pages = _invInt(pg['total_pages']);
     return InvoicesPage(
       page: page == 0 ? 1 : page,
       totalPages: pages == 0 ? 1 : pages,
-      totalItems: _invInt(pg['total_items'] ?? pg['total']),
+      totalItems: _invInt(pg['total_items']),
       invoices: list
           .whereType<Map>()
           .map((e) => InvoiceListItem.fromJson(Map<String, dynamic>.from(e)))

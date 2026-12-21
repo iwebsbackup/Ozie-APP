@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/api_client.dart';
-import '../../../core/debug_log.dart';
 import '../../../widgets/app_widgets.dart';
 import '../distributor_widgets.dart';
 import 'manage_widgets.dart';
@@ -136,15 +135,10 @@ class _ManageSchemesApi {
         ..._records(data['paper_schemes'], kind: 'paper'),
       ];
     }
-    DebugLog.log(
-      'schemes list loaded: count=${records.length} keys=${data.keys.join(",")}',
-      tag: 'APP',
-    );
     return records.map(_ManageScheme.fromJson).toList();
   }
 
   static Future<void> mutate(String action, Map<String, dynamic> values) async {
-    DebugLog.log('schemes mutate action=$action id=${values['id'] ?? values['scheme_id']}', tag: 'APP');
     await _api.post(
       'v1/distributor/schemes',
       body: {'action': action, ...values},
@@ -188,14 +182,12 @@ class _ManageSchemesScreenState extends State<ManageSchemesScreen> {
         _error = null;
       });
     } on ApiException catch (e) {
-      DebugLog.warn('schemes load ApiException: ${e.message}', tag: 'APP');
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = e.message;
       });
-    } catch (e, st) {
-      DebugLog.error('schemes load', e, st);
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -237,10 +229,8 @@ class _ManageSchemesScreenState extends State<ManageSchemesScreen> {
       _message(scheme == null ? 'Scheme created.' : 'Scheme updated.');
       await _load(silent: true);
     } on ApiException catch (e) {
-      DebugLog.warn('schemes save ApiException: ${e.message}', tag: 'APP');
       _message(e.message, error: true);
-    } catch (e, st) {
-      DebugLog.error('schemes save', e, st);
+    } catch (_) {
       _message('Could not save scheme.', error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -261,10 +251,8 @@ class _ManageSchemesScreenState extends State<ManageSchemesScreen> {
       );
       await _load(silent: true);
     } on ApiException catch (e) {
-      DebugLog.warn('schemes toggle ApiException: ${e.message}', tag: 'APP');
       _message(e.message, error: true);
-    } catch (e, st) {
-      DebugLog.error('schemes toggle', e, st);
+    } catch (_) {
       _message('Could not update scheme status.', error: true);
     }
   }
@@ -297,10 +285,8 @@ class _ManageSchemesScreenState extends State<ManageSchemesScreen> {
       _message('Scheme deleted.');
       await _load(silent: true);
     } on ApiException catch (e) {
-      DebugLog.warn('schemes delete ApiException: ${e.message}', tag: 'APP');
       _message(e.message, error: true);
-    } catch (e, st) {
-      DebugLog.error('schemes delete', e, st);
+    } catch (_) {
       _message('Could not delete scheme.', error: true);
     }
   }
@@ -311,11 +297,16 @@ class _ManageSchemesScreenState extends State<ManageSchemesScreen> {
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: manageAppBar(context, 'Manage Schemes'),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _saving ? null : () => _edit(),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Add Scheme'),
+      ),
       body: RefreshIndicator(
         onRefresh: () => _load(silent: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
           children: [
             FilterRow(
               options: const [

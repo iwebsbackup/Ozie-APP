@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -7,15 +6,15 @@ import '../../core/push_service.dart';
 import '../../widgets/ai_header_assistant.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/pill_bottom_nav.dart';
-import '../orderbox_screen.dart';
 import 'manage/distributor_notifications_screen.dart';
+import '../tabs/placeholder_tab.dart';
 import 'distributor_home_tab.dart';
+import 'distributor_received_tab.dart';
 import 'distributor_reports_tab.dart';
 import 'distributor_settings_tab.dart';
-import 'order_tracking_tab.dart';
 
-/// Distributor app shell: Home | Reports | Voice | Dispatch Orders | Settings.
-/// Voice opens OrderBox (v1/distributor/voice-order). Dispatch tab = v1/distributor/dispatch-orders.
+/// Distributor app shell: Home | Reports | Voice | Dispatch (Received History) | Settings.
+/// Voice shows "Coming Soon". Dispatch tab = received-history API.
 class DistributorShell extends StatefulWidget {
   final Session session;
   const DistributorShell({super.key, required this.session});
@@ -27,13 +26,13 @@ class DistributorShell extends StatefulWidget {
 class _DistributorShellState extends State<DistributorShell> {
   int _index = 0;
   bool _reportsReady = false; // load Reports only after first open
-  final _trackingKey = GlobalKey<OrderTrackingTabState>();
+  final _receivedKey = GlobalKey<DistributorReceivedTabState>();
 
   static const _titles = [
     'Home',
     'Reports & Analytics',
     'Voice',
-    'Dispatch Orders',
+    'Received History',
     'Settings'
   ];
 
@@ -46,24 +45,11 @@ class _DistributorShellState extends State<DistributorShell> {
   }
 
   void _select(int i) {
-    if (i == 2) {
-      _openVoiceOrder();
-      return;
-    }
     setState(() {
       if (i == 1) _reportsReady = true;
       _index = i;
     });
-    if (i == 3) _trackingKey.currentState?.refresh();
-  }
-
-  Future<void> _openVoiceOrder() async {
-    HapticFeedback.lightImpact();
-    await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => const OrderboxScreen.distributor(),
-      ),
-    );
+    if (i == 3) _receivedKey.currentState?.load();
   }
 
   Widget _title() {
@@ -95,27 +81,33 @@ class _DistributorShellState extends State<DistributorShell> {
             fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.text));
   }
 
+  Widget _comingSoon(IconData icon, String name) => PlaceholderTab(
+        icon: icon,
+        title: 'Coming Soon',
+        subtitle: '$name is under development.\nIt will be available in a future update.',
+      );
+
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
       DistributorHomeTab(
         session: widget.session,
         onSelectTab: _select,
-        onOpenDispatch: (tab) {
+        onOpenDispatch: (_) {
           setState(() => _index = 3);
-          _trackingKey.currentState?.setTab(tab);
+          _receivedKey.currentState?.load();
         },
       ),
       _reportsReady || _index == 1
           ? const DistributorReportsTab()
           : const SizedBox.shrink(),
-      const SizedBox.shrink(),
-      OrderTrackingTab(key: _trackingKey),
+      _comingSoon(Icons.mic_none_rounded, 'Voice'),
+      DistributorReceivedTab(key: _receivedKey),
       DistributorSettingsTab(
         onSelectTab: _select,
         onOpenDispatch: () {
           setState(() => _index = 3);
-          _trackingKey.currentState?.refresh();
+          _receivedKey.currentState?.load();
         },
       ),
     ];
@@ -153,7 +145,7 @@ class _DistributorShellState extends State<DistributorShell> {
         ),
         body: IndexedStack(index: _index, children: pages),
         bottomNavigationBar: PillBottomNav(
-          onMicTap: _openVoiceOrder,
+          onMicTap: () => _select(2),
           left: [
             PillNavItem(
               label: 'Home',

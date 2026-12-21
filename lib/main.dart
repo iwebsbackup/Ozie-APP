@@ -60,14 +60,12 @@ Future<void> main() async {
   // Salesman background location service (config only; starts after salesman login)
   try {
     await LocationTracker.initialize();
-    DebugLog.log('location tracker initialized', tag: 'APP');
   } catch (e, st) {
     DebugLog.error('tracker init', e, st);
   }
 
   // Token expired / revoked -> back to login from anywhere.
   ApiClient.instance.onUnauthorized = () {
-    DebugLog.warn('onUnauthorized -> redirecting to LoginScreen', tag: 'AUTH');
     navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (route) => false,
@@ -75,7 +73,6 @@ Future<void> main() async {
   };
 
   await TestMode.load();
-  DebugLog.log('app ready (baseUrl=${AppConfig.baseUrl}, testMode=${TestMode.enabled.value})', tag: 'APP');
 
   // Device Lab disabled. To bring it back: uncomment this block, remove the
   // plain runApp below, and uncomment device_lab in pubspec.yaml + import above.
@@ -97,7 +94,6 @@ class OzieApp extends StatelessWidget {
       title: 'Ozie',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
-      navigatorObservers: [DebugNavigatorObserver()],
       theme: buildTheme(),
       // locale: DeviceLab.localeOf(context),
       builder: (context, child) {

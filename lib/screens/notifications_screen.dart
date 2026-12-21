@@ -10,19 +10,7 @@ import '../widgets/app_widgets.dart';
 import 'notification_media_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  final String route;
-  final Future<NotificationsPage> Function({int page, int limit})?
-      fetchNotifications;
-  final Future<void> Function(int id)? onMarkRead;
-  final Future<void> Function()? onMarkAllRead;
-
-  const NotificationsScreen({
-    super.key,
-    this.route = 'v1/retailer/notifications',
-    this.fetchNotifications,
-    this.onMarkRead,
-    this.onMarkAllRead,
-  });
+  const NotificationsScreen({super.key});
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -39,47 +27,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _load();
   }
 
-  Future<NotificationsPage> _fetchPage() async {
-    if (widget.fetchNotifications != null) {
-      return widget.fetchNotifications!(page: 1, limit: 20);
-    }
-    final res = await ApiClient.instance.get(
-      widget.route,
-      query: const {'page': 1, 'limit': 20},
-    );
-    return RetailerService.parseNotifications(res);
-  }
-
-  Future<void> _sendMarkRead(int id) async {
-    if (widget.onMarkRead != null) {
-      await widget.onMarkRead!(id);
-      return;
-    }
-    try {
-      await ApiClient.instance.post(widget.route, body: {
-        'action': 'mark_read',
-        'notification_ids': [id],
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _sendMarkAllRead() async {
-    if (widget.onMarkAllRead != null) {
-      await widget.onMarkAllRead!();
-      return;
-    }
-    await ApiClient.instance.post(widget.route, body: {
-      'action': 'mark_all_read',
-    });
-  }
-
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final next = await _fetchPage();
+      final next = await RetailerService.getNotifications();
       if (!mounted) return;
       setState(() {
         _data = next;
@@ -91,47 +45,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _error = e.message;
         _loading = false;
       });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Could not load notifications.';
-        _loading = false;
-      });
     }
-  }
-
-  Future<void> _markAllRead() async {
-    final items = _data?.notifications;
-    if (items == null || items.every((n) => n.isRead)) return;
-    setState(() {
-      for (var i = 0; i < items.length; i++) {
-        final old = items[i];
-        if (!old.isRead) {
-          items[i] = old.copyWith(isRead: true);
-        }
-      }
-    });
-    try {
-      await _sendMarkAllRead();
-      if (mounted) showStatus(context, 'All notifications marked as read.');
-    } on ApiException catch (e) {
-      if (mounted) showStatus(context, e.message, error: true);
-    } catch (_) {}
-  }
-
-  bool get _isRetailerRoute =>
-      widget.route.toLowerCase().contains('retailer');
-
-  String? _effectiveLink(AppNotification n) {
-    if (!_isRetailerRoute) {
-      final l = (n.link ?? '').trim();
-      return l.isEmpty ? null : l;
-    }
-    return resolveRetailerNotificationLink(
-      link: n.link,
-      title: n.title,
-      message: n.message,
-    );
   }
 
   void _onTap(AppNotification n) {
@@ -140,34 +54,45 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final list = _data!.notifications;
       final idx = list.indexWhere((x) => x.id == n.id);
       if (idx >= 0) {
-        setState(() => list[idx] = list[idx].copyWith(isRead: true));
+        final old = list[idx];
+        final updated = AppNotification(
+          id: old.id,
+          title: old.title,
+          message: old.message,
+          type: old.type,
+          isRead: true,
+          createdAt: old.createdAt,
+          formattedDate: old.formattedDate,
+          imageUrl: old.imageUrl,
+          videoUrl: old.videoUrl,
+          link: old.link,
+          locationUrl: old.locationUrl,
+          locationAddress: old.locationAddress,
+          latitude: old.latitude,
+          longitude: old.longitude,
+        );
+        setState(() => list[idx] = updated);
       }
-      _sendMarkRead(n.id);
+      RetailerService.markNotificationRead(n.id);
     }
     final locUrl = (n.locationUrl ?? '').trim().isNotEmpty
         ? n.locationUrl!.trim()
         : (n.latitude != null && n.longitude != null
             ? 'https://maps.google.com/?q=${n.latitude},${n.longitude}'
             : '');
-    final link = _effectiveLink(n);
-    final highlightOrderId = _isRetailerRoute
-        ? extractDraftOrderId(n.message, relatedId: n.relatedId)
-        : null;
-    DebugLog.log('list tap id=${n.id} link=$link order=$highlightOrderId');
+    DebugLog.log('list tap id=${n.id} link=${n.link}');
     openNotificationMedia(
       Navigator.of(context),
-      link: link,
+      link: n.link,
       imageUrl: n.imageUrl,
       videoUrl: n.videoUrl,
       locationUrl: locUrl,
       title: n.title,
-      highlightOrderId: highlightOrderId,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasUnread = (_data?.notifications ?? const []).any((n) => !n.isRead);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifications'),
@@ -182,13 +107,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        actions: [
-          if (hasUnread)
-            TextButton(
-              onPressed: _markAllRead,
-              child: const Text('Mark all read'),
-            ),
-        ],
       ),
       body: _buildBody(),
     );
@@ -249,7 +167,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               separatorBuilder: (context, i) => const SizedBox(height: 10),
               itemBuilder: (context, i) => _NotificationTile(
                 item: items[i],
-                effectiveLink: _effectiveLink(items[i]),
                 onTap: () => _onTap(items[i]),
               ),
             ),
@@ -259,21 +176,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
 class _NotificationTile extends StatelessWidget {
   final AppNotification item;
-  final String? effectiveLink;
   final VoidCallback onTap;
-  const _NotificationTile({
-    required this.item,
-    this.effectiveLink,
-    required this.onTap,
-  });
+  const _NotificationTile({required this.item, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final title = item.title.trim().isEmpty ? 'Notification' : item.title.trim();
     final message = item.message.trim();
     final when = _whenText(item);
-    final link = (effectiveLink ?? item.link ?? '').trim();
-    final rawLink = (item.link ?? '').trim();
+    final link = (item.link ?? '').trim();
     final imgRaw = (item.imageUrl ?? '').trim();
     final img = imgRaw.isNotEmpty
         ? imgRaw
@@ -416,19 +327,18 @@ class _NotificationTile extends StatelessWidget {
                       ),
                     ),
                   ],
-                  if (rawLink.isNotEmpty &&
-                      !isReviewOrderNotificationKey(rawLink) &&
-                      rawLink != img &&
-                      rawLink != video &&
-                      rawLink != locUrl) ...[
+                  if (link.isNotEmpty &&
+                      link != img &&
+                      link != video &&
+                      link != locUrl) ...[
                     const SizedBox(height: 8),
                     _ActionChipCard(
                       icon: Icons.link_rounded,
                       color: AppColors.blue,
-                      label: rawLink.toLowerCase().startsWith('http')
+                      label: link.toLowerCase().startsWith('http')
                           ? 'Open Link'
                           : 'View Details',
-                      sublabel: rawLink,
+                      sublabel: link,
                       onTap: onTap,
                     ),
                   ],

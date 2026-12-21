@@ -12,9 +12,6 @@ class CartPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
-        .ceil()
-        .clamp(120, 400);
     final fallback = Container(
       width: size,
       height: size,
@@ -30,8 +27,6 @@ class CartPhoto extends StatelessWidget {
               width: size,
               height: size,
               fit: BoxFit.cover,
-              cacheWidth: cacheSize,
-              filterQuality: FilterQuality.low,
               errorBuilder: (_, _, _) => fallback,
               loadingBuilder: (_, child, p) => p == null ? child : fallback),
     );

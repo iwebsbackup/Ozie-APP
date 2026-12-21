@@ -20,8 +20,6 @@ class _PushTarget {
   final String? videoUrl;
   final String? locationUrl;
   final String? title;
-  final String? body;
-  final int? relatedId;
 
   const _PushTarget({
     this.link,
@@ -29,8 +27,6 @@ class _PushTarget {
     this.videoUrl,
     this.locationUrl,
     this.title,
-    this.body,
-    this.relatedId,
   });
 
   bool get hasAction =>
@@ -46,15 +42,7 @@ class _PushTarget {
         if (locationUrl != null && locationUrl!.isNotEmpty)
           'location_url': locationUrl,
         if (title != null && title!.isNotEmpty) 'title': title,
-        if (body != null && body!.isNotEmpty) 'body': body,
-        if (relatedId != null && relatedId! > 0) 'related_id': relatedId,
       });
-
-  static int? _parsePositiveInt(dynamic v) {
-    if (v == null) return null;
-    final parsed = v is int ? v : int.tryParse(v.toString().trim());
-    return (parsed != null && parsed > 0) ? parsed : null;
-  }
 
   static _PushTarget fromPayload(String? payload) {
     final raw = (payload ?? '').trim();
@@ -74,8 +62,6 @@ class _PushTarget {
             videoUrl: pick('video_url'),
             locationUrl: pick('location_url'),
             title: pick('title'),
-            body: pick('body') ?? pick('message'),
-            relatedId: _parsePositiveInt(decoded['related_id']),
           );
         }
       } catch (_) {}
@@ -98,10 +84,6 @@ class _PushTarget {
           return (u == null || u.isEmpty) ? null : u;
         })();
     final title = (m.notification?.title ?? m.data['title']?.toString())?.trim();
-    final body = (m.notification?.body ??
-            m.data['body']?.toString() ??
-            m.data['message']?.toString())
-        ?.trim();
 
     return _PushTarget(
       link: pick('link'),
@@ -109,8 +91,6 @@ class _PushTarget {
       videoUrl: pick('video_url'),
       locationUrl: pick('location_url'),
       title: (title == null || title.isEmpty) ? null : title,
-      body: (body == null || body.isEmpty) ? null : body,
-      relatedId: _parsePositiveInt(m.data['related_id']),
     );
   }
 }
@@ -142,7 +122,6 @@ class PushService {
   static bool _observerAdded = false;
   static String? _lastSent;
   static _PushTarget? _pendingTarget;
-  static String notificationsRoute = 'v1/retailer/notifications';
   static final _PushLifecycleObserver _lifecycleObserver =
       _PushLifecycleObserver();
 
@@ -152,14 +131,9 @@ class PushService {
   /// Har step alag try/catch me: ek fail ho to baaki ruke nahi.
   static Future<void> init() async {
     if (_inited || _initializing || !AppConfig.firebaseReady) {
-      DebugLog.log(
-        'init skipped inited=$_inited initializing=$_initializing fbReady=${AppConfig.firebaseReady}',
-        tag: 'PUSH',
-      );
       return;
     }
     _initializing = true;
-    DebugLog.log('push init start', tag: 'PUSH');
     try {
       // 1. Local notifications (foreground display + local tap)
       try {
@@ -169,7 +143,6 @@ class PushService {
             iOS: DarwinInitializationSettings(),
           ),
           onDidReceiveNotificationResponse: (r) {
-            DebugLog.log('local tap payload=${r.payload}', tag: 'PUSH');
             _openNotifications(_PushTarget.fromPayload(r.payload));
           },
         );
@@ -193,48 +166,37 @@ class PushService {
       // 3. FCM listeners (independent of local notifications)
       try {
         FirebaseMessaging.onMessage.listen((m) {
-          DebugLog.log(
-            'fg msg id=${m.messageId} notif=${m.notification != null} dataKeys=${m.data.keys.join(",")}',
-            tag: 'PUSH',
-          );
           LiveRefresh.bump(); // credit/limit etc. changed -> screens refetch
           _onForeground(m);
         });
         FirebaseMessaging.onMessageOpenedApp.listen((m) {
-          DebugLog.log('openedApp msg id=${m.messageId} data=${m.data}', tag: 'PUSH');
           LiveRefresh.bump();
           _openNotifications(_PushTarget.fromRemoteMessage(m));
         });
         FirebaseMessaging.instance.onTokenRefresh.listen((t) {
-          DebugLog.log('token refreshed len=${t.length}', tag: 'PUSH');
           _lastSent = null;
           if (ApiClient.instance.hasToken) _send(t);
         });
       } catch (e, st) {
-        DebugLog.error('push init: listeners', e, st, 'PUSH');
+        DebugLog.error('push init: listeners', e, st);
       }
 
       // 4. App killed thi, notification tap se khuli (FCM OR local notification)
       try {
         final initial = await FirebaseMessaging.instance.getInitialMessage();
         if (initial != null) {
-          DebugLog.log('initial FCM msg id=${initial.messageId}', tag: 'PUSH');
           _pendingOpen = true;
           _pendingTarget = _PushTarget.fromRemoteMessage(initial);
         } else {
           final details = await _local.getNotificationAppLaunchDetails();
           if (details != null && details.didNotificationLaunchApp) {
-            DebugLog.log(
-              'initial local launch payload=${details.notificationResponse?.payload}',
-              tag: 'PUSH',
-            );
             _pendingOpen = true;
             _pendingTarget =
                 _PushTarget.fromPayload(details.notificationResponse?.payload);
           }
         }
       } catch (e, st) {
-        DebugLog.error('push init: initial message', e, st, 'PUSH');
+        DebugLog.error('push init: initial message', e, st);
       }
 
       if (!_observerAdded) {
@@ -243,7 +205,6 @@ class PushService {
       }
 
       _inited = true;
-      DebugLog.log('push init done', tag: 'PUSH');
     } finally {
       _initializing = false;
     }
@@ -251,13 +212,7 @@ class PushService {
 
   /// Login / me() ke baad. force=true => server ko phir bhejo (user badal sakta hai).
   static Future<void> register({bool force = false}) async {
-    if (!AppConfig.firebaseReady || !ApiClient.instance.hasToken) {
-      DebugLog.log(
-        'register skipped fbReady=${AppConfig.firebaseReady} hasToken=${ApiClient.instance.hasToken}',
-        tag: 'PUSH',
-      );
-      return;
-    }
+    if (!AppConfig.firebaseReady || !ApiClient.instance.hasToken) return;
     try {
       await init();
       if (Platform.isAndroid) {
@@ -269,15 +224,11 @@ class PushService {
         await FirebaseMessaging.instance.requestPermission();
       }
       final t = await FirebaseMessaging.instance.getToken();
-      if (t == null) {
-        DebugLog.warn('FCM getToken returned null', tag: 'PUSH');
-        return; // iOS: APNs token late aaye to onTokenRefresh sambhal lega
-      }
+      if (t == null) return; // iOS: APNs token late aaye to onTokenRefresh sambhal lega
       if (!force && t == _lastSent) return;
       await _send(t);
-      DebugLog.log('device token registered (${t.substring(0, t.length > 10 ? 10 : t.length)}...)', tag: 'PUSH');
     } catch (e, st) {
-      DebugLog.error('register', e, st, 'PUSH');
+      DebugLog.error('register', e, st);
     }
   }
 
@@ -460,23 +411,6 @@ class PushService {
 
   static void _openNotifications(_PushTarget target) {
     final nav = navigatorKey.currentState;
-    final isRetailer = notificationsRoute.toLowerCase().contains('retailer');
-    final resolvedLink = isRetailer
-        ? resolveRetailerNotificationLink(
-            link: target.link,
-            title: target.title,
-            message: target.body,
-          )
-        : target.link;
-    final hasAction =
-        target.hasAction || (resolvedLink != null && resolvedLink.isNotEmpty);
-    final highlightOrderId = isRetailer
-        ? extractDraftOrderId(target.body, relatedId: target.relatedId)
-        : null;
-    DebugLog.log(
-      '_openNotifications link=$resolvedLink hasAction=$hasAction nav=${nav != null} token=${ApiClient.instance.hasToken}',
-      tag: 'PUSH',
-    );
     // App abhi boot ho rahi / login nahi => baad mein khulega
     if (nav == null || !ApiClient.instance.hasToken) {
       _pendingOpen = true;
@@ -485,21 +419,20 @@ class PushService {
     }
     // list first so Back returns to notifications, then the linked screen/media
     nav.push(MaterialPageRoute<void>(
-      builder: (_) => NotificationsScreen(route: notificationsRoute),
+      builder: (_) => const NotificationsScreen(),
     ));
-    if (hasAction) {
+    if (target.hasAction) {
       try {
         openNotificationMedia(
           nav,
-          link: resolvedLink,
+          link: target.link,
           imageUrl: target.imageUrl,
           videoUrl: target.videoUrl,
           locationUrl: target.locationUrl,
           title: target.title,
-          highlightOrderId: highlightOrderId,
         );
       } catch (e, st) {
-        DebugLog.error('openNotificationMedia', e, st, 'PUSH');
+        DebugLog.error('openNotificationMedia', e, st);
       }
     }
   }

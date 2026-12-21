@@ -7,10 +7,8 @@ import '../coming_soon_screen.dart';
 import 'distributor_catalog_screen.dart';
 import 'distributor_profile_screen.dart';
 import 'distributor_profile_widgets.dart';
-import 'distributor_received_tab.dart';
-import 'distributor_broadcast_report_screen.dart';
+import 'distributor_whatsapp_report_screen.dart';
 import 'manage/create_invoice_screen.dart';
-import 'manage/distributor_pending_payments_screen.dart';
 import 'manage/distributor_salesmen_screen.dart';
 import 'manage/distributor_support_screen.dart';
 import 'manage/manage_schemes_screen.dart';
@@ -126,14 +124,14 @@ class _DistributorSettingsTabState extends State<DistributorSettingsTab> {
               ),
             ),
             _Tile(
-              Icons.campaign_outlined,
-              'Broadcast Report',
-              () => _push(const DistributorBroadcastReportScreen()),
+              Icons.chat_outlined,
+              'Whatsapp Report',
+              () => _push(const DistributorWhatsappReportScreen()),
             ),
             _Tile(
               Icons.local_shipping_outlined,
-              'Dispatch Orders History',
-              () => _push(const DistributorReceivedScreen()),
+              'Dispatch Orders',
+              widget.onOpenDispatch,
             ),
             _Group(Icons.group_outlined, 'Manage Users', [
               _Tile(
@@ -160,12 +158,6 @@ class _DistributorSettingsTabState extends State<DistributorSettingsTab> {
                 Icons.payments_outlined,
                 'Manage Payments',
                 () => _push(const PaymentsScreen()),
-                sub: true,
-              ),
-              _Tile(
-                Icons.pending_actions_outlined,
-                'Pending Payments',
-                () => _push(const DistributorPendingPaymentsScreen()),
                 sub: true,
               ),
               _Tile(

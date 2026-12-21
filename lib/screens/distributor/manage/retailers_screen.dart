@@ -12,7 +12,6 @@ import 'manage_service.dart';
 import 'manage_stat_cards.dart';
 import 'manage_widgets.dart';
 import 'retailer_add_screen.dart';
-import 'retailer_form_history_screen.dart';
 
 /// Distributor -> Manage Retailer. Data from v1/distributor/retailers.
 /// Search, status filter, tap for details, add new retailer.
@@ -114,14 +113,6 @@ class _RetailersScreenState extends State<RetailersScreen> {
                     fontWeight: FontWeight.w700,
                     color: AppColors.text)),
         actions: [
-          IconButton(
-            tooltip: 'Retailer Form History',
-            icon: const Icon(Icons.history_rounded, color: AppColors.text),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                  builder: (_) => const RetailerFormHistoryScreen()),
-            ),
-          ),
           IconButton(
             tooltip: _searching ? 'Close search' : 'Search',
             icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded,

@@ -1265,7 +1265,6 @@ class AppNotification {
   final String? locationAddress;
   final double? latitude;
   final double? longitude;
-  final int? relatedId;
 
   const AppNotification({
     required this.id,
@@ -1282,26 +1281,7 @@ class AppNotification {
     this.locationAddress,
     this.latitude,
     this.longitude,
-    this.relatedId,
   });
-
-  AppNotification copyWith({bool? isRead}) => AppNotification(
-        id: id,
-        title: title,
-        message: message,
-        type: type,
-        isRead: isRead ?? this.isRead,
-        createdAt: createdAt,
-        formattedDate: formattedDate,
-        imageUrl: imageUrl,
-        videoUrl: videoUrl,
-        link: link,
-        locationUrl: locationUrl,
-        locationAddress: locationAddress,
-        latitude: latitude,
-        longitude: longitude,
-        relatedId: relatedId,
-      );
 
   static double? _optDouble(dynamic v) {
     if (v == null) return null;
@@ -1381,7 +1361,6 @@ class AppNotification {
           _pickNonEmpty(j, ['location_address', 'locationAddress']),
       latitude: _optDouble(j['latitude'] ?? j['lat']),
       longitude: _optDouble(j['longitude'] ?? j['lng']),
-      relatedId: _toInt(j['related_id']) > 0 ? _toInt(j['related_id']) : null,
     );
   }
 }
@@ -1400,9 +1379,7 @@ class NotificationsPage {
   factory NotificationsPage.fromJson(Map<String, dynamic> j) {
     final list = j['notifications'] ?? j['items'] ?? j['list'];
     final items = _toList(list, AppNotification.fromJson);
-    final summary = _asMap(j['summary']);
-    final unread =
-        _toInt(j['unread_count'] ?? j['unread'] ?? summary['unread_count']);
+    final unread = _toInt(j['unread_count'] ?? j['unread']);
     return NotificationsPage(
       notifications: items,
       unreadCount: unread > 0

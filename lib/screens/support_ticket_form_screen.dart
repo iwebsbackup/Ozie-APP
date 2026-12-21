@@ -10,20 +10,10 @@ import '../core/retailer_service.dart';
 import '../core/support_models.dart';
 import '../widgets/app_widgets.dart';
 
-typedef SupportTicketSubmitter = Future<SupportSubmitResult> Function({
-  required String ticketType,
-  required String subject,
-  required String description,
-  String orderId,
-  String? attachmentBase64,
-});
-
 /// New support ticket. Pops with `true` on success.
-/// API: POST v1/retailer/support-tickets (or v1/salesman/support-tickets) action=submit_ticket.
+/// API: POST v1/retailer/support-tickets action=submit_ticket.
 class SupportTicketFormScreen extends StatefulWidget {
-  final SupportTicketSubmitter? submitTicket;
-
-  const SupportTicketFormScreen({super.key, this.submitTicket});
+  const SupportTicketFormScreen({super.key});
 
   @override
   State<SupportTicketFormScreen> createState() =>
@@ -101,7 +91,7 @@ class _SupportTicketFormScreenState extends State<SupportTicketFormScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _submitting = true);
     try {
-      final r = await (widget.submitTicket ?? RetailerService.submitSupportTicket)(
+      final r = await RetailerService.submitSupportTicket(
         ticketType: _type!,
         subject: _subjectCtrl.text.trim(),
         description: _descCtrl.text.trim(),

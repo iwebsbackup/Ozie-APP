@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
@@ -9,37 +8,6 @@ import '../../widgets/invoice_link.dart';
 import '../invoice_view_screen.dart';
 import 'core/distributor_received_models.dart';
 import 'service/distributor_service.dart';
-
-/// Standalone screen wrapper for [DistributorReceivedTab] when opened from Settings.
-class DistributorReceivedScreen extends StatelessWidget {
-  const DistributorReceivedScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        backgroundColor: AppColors.card,
-        surfaceTintColor: Colors.transparent,
-        titleSpacing: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: const HugeIcon(
-              icon: HugeIcons.strokeRoundedChevronLeft,
-              color: AppColors.text,
-              strokeWidth: 1.5),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: const Text('Received History',
-            style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: AppColors.text)),
-      ),
-      body: const DistributorReceivedTab(),
-    );
-  }
-}
 
 /// Distributor "Received History" tab. Search + infinite scroll, read-only.
 /// API: GET v1/distributor/received-history. AppBar comes from the shell.

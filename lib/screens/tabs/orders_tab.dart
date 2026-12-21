@@ -13,23 +13,7 @@ class OrdersTab extends StatefulWidget {
   /// Called with the active tab index (0 = Review, 1 = Approved) so the
   /// shell can tint its app bar to match the header colour.
   final ValueChanged<int>? onTabChanged;
-
-  /// When false (e.g. pushed outside MainShell), avoids mutating [activeTab].
-  final bool syncGlobalTab;
-
-  /// Optional draft order ID to expand and highlight in the Review tab.
-  final int? highlightOrderId;
-
-  /// Optional test loader for the Review tab (`GET v1/retailer/review-orders`).
-  final Future<ReviewOrdersData> Function()? fetchReviewOrders;
-
-  const OrdersTab({
-    super.key,
-    this.onTabChanged,
-    this.syncGlobalTab = true,
-    this.highlightOrderId,
-    this.fetchReviewOrders,
-  });
+  const OrdersTab({super.key, this.onTabChanged});
 
   static const Color reviewColor = Color(0xFF93C572);
   static const Color approvedColor = Color(0xFF008000);
@@ -57,18 +41,14 @@ class _OrdersTabState extends State<OrdersTab> with SingleTickerProviderStateMix
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
-    if (widget.syncGlobalTab) {
-      OrdersTab.activeTab.value = 0;
-    }
+    OrdersTab.activeTab.value = 0;
     _tabs.addListener(() {
       if (_tabs.index == 1 && !_approvedReady) {
         setState(() => _approvedReady = true);
       } else {
         setState(() {});
       }
-      if (widget.syncGlobalTab) {
-        OrdersTab.activeTab.value = _tabs.index;
-      }
+      OrdersTab.activeTab.value = _tabs.index;
       if (_tabs.index != _lastIndex) {
         _lastIndex = _tabs.index;
         widget.onTabChanged?.call(_lastIndex);
@@ -127,11 +107,7 @@ class _OrdersTabState extends State<OrdersTab> with SingleTickerProviderStateMix
             child: TabBarView(
               controller: _tabs,
               children: [
-                ReviewOrdersPane(
-                  highlightOrderId: widget.highlightOrderId,
-                  bottomPadding: widget.syncGlobalTab ? 28 + kBottomNavSpace : 28,
-                  fetchReviewOrders: widget.fetchReviewOrders,
-                ),
+                const _ReviewPane(),
                 _approvedReady ? const _ApprovedPane() : const SizedBox.shrink(),
               ],
             ),
@@ -143,67 +119,14 @@ class _OrdersTabState extends State<OrdersTab> with SingleTickerProviderStateMix
   }
 }
 
-/// Standalone View Orders screen opening on the Review tab (`GET v1/retailer/review-orders`).
-class ReviewOrdersScreen extends StatefulWidget {
-  final int? highlightOrderId;
-  final Future<ReviewOrdersData> Function()? fetchReviewOrders;
-
-  const ReviewOrdersScreen({
-    super.key,
-    this.highlightOrderId,
-    this.fetchReviewOrders,
-  });
+class _ReviewPane extends StatefulWidget {
+  const _ReviewPane();
 
   @override
-  State<ReviewOrdersScreen> createState() => _ReviewOrdersScreenState();
+  State<_ReviewPane> createState() => _ReviewPaneState();
 }
 
-class _ReviewOrdersScreenState extends State<ReviewOrdersScreen> {
-  int _tabIndex = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = OrdersTab.headerForeground(_tabIndex);
-    return Scaffold(
-      backgroundColor: OrdersTab.headerColor(_tabIndex),
-      appBar: AppBar(
-        title: Text(
-          'View Orders',
-          style: TextStyle(fontWeight: FontWeight.w700, color: fg),
-        ),
-        backgroundColor: OrdersTab.headerColor(_tabIndex),
-        foregroundColor: fg,
-        surfaceTintColor: Colors.transparent,
-      ),
-      body: OrdersTab(
-        syncGlobalTab: false,
-        highlightOrderId: widget.highlightOrderId,
-        fetchReviewOrders: widget.fetchReviewOrders,
-        onTabChanged: (i) {
-          if (i != _tabIndex) setState(() => _tabIndex = i);
-        },
-      ),
-    );
-  }
-}
-
-class ReviewOrdersPane extends StatefulWidget {
-  final int? highlightOrderId;
-  final double bottomPadding;
-  final Future<ReviewOrdersData> Function()? fetchReviewOrders;
-
-  const ReviewOrdersPane({
-    super.key,
-    this.highlightOrderId,
-    this.bottomPadding = 28 + kBottomNavSpace,
-    this.fetchReviewOrders,
-  });
-
-  @override
-  State<ReviewOrdersPane> createState() => _ReviewOrdersPaneState();
-}
-
-class _ReviewOrdersPaneState extends State<ReviewOrdersPane> {
+class _ReviewPaneState extends State<_ReviewPane> {
   ReviewOrdersData? _data;
   String? _error;
   bool _loading = true;
@@ -221,9 +144,7 @@ class _ReviewOrdersPaneState extends State<ReviewOrdersPane> {
       _error = null;
     });
     try {
-      final next = await (widget.fetchReviewOrders != null
-          ? widget.fetchReviewOrders!()
-          : RetailerService.getReviewOrders());
+      final next = await RetailerService.getReviewOrders();
       if (!mounted) return;
       setState(() {
         _data = next;
@@ -233,12 +154,6 @@ class _ReviewOrdersPaneState extends State<ReviewOrdersPane> {
       if (!mounted) return;
       setState(() {
         _error = e.message;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Could not load review orders.';
         _loading = false;
       });
     }
@@ -375,18 +290,14 @@ class _ReviewOrdersPaneState extends State<ReviewOrdersPane> {
               ],
             )
           : ListView.separated(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, widget.bottomPadding),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28 + kBottomNavSpace),
               itemCount: drafts.length,
               separatorBuilder: (context, i) => const SizedBox(height: 12),
               itemBuilder: (context, i) {
                 final o = drafts[i];
-                final highlighted = widget.highlightOrderId != null &&
-                    o.orderId == widget.highlightOrderId;
                 return _DraftCard(
                   key: ValueKey('draft-${o.orderId}'),
                   order: o,
-                  initiallyExpanded: highlighted,
-                  highlighted: highlighted,
                   busy: _busy.contains(o.orderId),
                   onApprove: o.canApprove ? () => _act('approve', o.orderId) : null,
                   onReject: () => _reject(o.orderId),
@@ -402,8 +313,6 @@ class _ReviewOrdersPaneState extends State<ReviewOrdersPane> {
 
 class _DraftCard extends StatefulWidget {
   final DraftOrder order;
-  final bool initiallyExpanded;
-  final bool highlighted;
   final bool busy;
   final VoidCallback? onApprove;
   final VoidCallback onReject;
@@ -413,8 +322,6 @@ class _DraftCard extends StatefulWidget {
   const _DraftCard({
     super.key,
     required this.order,
-    this.initiallyExpanded = false,
-    this.highlighted = false,
     required this.busy,
     required this.onApprove,
     required this.onReject,
@@ -691,18 +598,13 @@ class _DraftCardState extends State<_DraftCard> {
   Widget build(BuildContext context) {
     final o = widget.order;
     final dirty = _dirty;
-    return Material(
-      color: AppColors.card,
-      shape: RoundedRectangleBorder(
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: widget.highlighted ? OrdersTab.reviewColor : AppColors.border,
-          width: widget.highlighted ? 1.8 : 1,
-        ),
+        border: Border.all(color: AppColors.border),
       ),
-      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
-        initiallyExpanded: widget.initiallyExpanded,
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         title: Text(

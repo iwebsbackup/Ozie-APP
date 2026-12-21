@@ -78,12 +78,19 @@ class _RetailerFormHistoryScreenState extends State<RetailerFormHistoryScreen> {
         _error = e.message;
         _loading = false;
       });
+      if (_forms.isNotEmpty) {
+        showStatus(context, e.message, error: true);
+      }
     } catch (_) {
       if (!mounted) return;
+      const msg = 'Could not load retailer forms.';
       setState(() {
-        _error = 'Could not load retailer forms.';
+        _error = msg;
         _loading = false;
       });
+      if (_forms.isNotEmpty) {
+        showStatus(context, msg, error: true);
+      }
     }
   }
 
@@ -118,8 +125,8 @@ class _RetailerFormHistoryScreenState extends State<RetailerFormHistoryScreen> {
   }
 
   static String _statusLabel(String s) {
-    if (s.isEmpty) return '-';
-    final t = s.replaceAll('_', ' ');
+    final t = s.replaceAll('_', ' ').trim();
+    if (t.isEmpty) return '-';
     return t[0].toUpperCase() + t.substring(1);
   }
 
@@ -366,6 +373,7 @@ class _FormDetail extends StatelessWidget {
       InfoRow('State', f.state),
       InfoRow('Pincode', f.pincode),
       InfoRow('GPS', f.gps),
+      InfoRow('Submitted by', f.salesmanName),
       InfoRow('Submitted', f.createdAt),
       const Divider(height: 22, color: AppColors.border),
       InfoRow('Top brands', f.brands.join(', ')),
@@ -399,6 +407,23 @@ class _FormDetail extends StatelessWidget {
       InfoRow('Final status', _FormStatus.label(f.finalStatus),
           bold: true,
           color: _RetailerFormHistoryScreenState._statusColor(f.finalStatus)),
+      if (f.licensePhotoUrl.isNotEmpty || f.shopPhotoUrls.isNotEmpty) ...[
+        _section('PHOTOS'),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          if (f.licensePhotoUrl.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => openUrlExternal(context, f.licensePhotoUrl),
+              icon: const Icon(Icons.badge_outlined, size: 16),
+              label: const Text('License photo'),
+            ),
+          for (var i = 0; i < f.shopPhotoUrls.length; i++)
+            OutlinedButton.icon(
+              onPressed: () => openUrlExternal(context, f.shopPhotoUrls[i]),
+              icon: const Icon(Icons.photo_outlined, size: 16),
+              label: Text('Shop photo ${i + 1}'),
+            ),
+        ]),
+      ],
     ]);
   }
 }

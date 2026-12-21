@@ -9,9 +9,17 @@ import '../widgets/shining_border_button.dart';
 import 'catalog_screen.dart';
 import 'checkout_screen.dart';
 import 'coupons_screen.dart';
+import 'tabs/catalog_tab.dart';
 
 class CartScreen extends StatefulWidget {
-  const CartScreen({super.key});
+  final String? initialMessage;
+  final Future<RetailerCart> Function()? fetchCart;
+
+  const CartScreen({
+    super.key,
+    this.initialMessage,
+    this.fetchCart,
+  });
 
   @override
   State<CartScreen> createState() => _CartScreenState();
@@ -31,6 +39,12 @@ class _CartScreenState extends State<CartScreen> {
   @override
   void initState() {
     super.initState();
+    final msg = (widget.initialMessage ?? '').trim();
+    if (msg.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showStatus(context, msg);
+      });
+    }
     _load();
   }
 
@@ -46,21 +60,26 @@ class _CartScreenState extends State<CartScreen> {
       _error = null;
     });
     try {
-      final cart = await RetailerService.getCart();
+      final cart = widget.fetchCart != null
+          ? await widget.fetchCart!()
+          : await RetailerService.getCart();
       List<RetailerSchemeOffer> offers = const [];
-      try {
-        offers = (await RetailerService.getSchemes()).offers;
-      } on ApiException {
-        offers = const [];
+      if (widget.fetchCart == null) {
+        try {
+          offers = (await RetailerService.getSchemes()).offers;
+        } on ApiException {
+          offers = const [];
+        }
       }
-      final strips = _strips.isNotEmpty ? _strips : await _loadBrandStrips();
+      final strips = _strips.isNotEmpty || widget.fetchCart != null
+          ? _strips
+          : await _loadBrandStrips();
       if (!mounted) return;
       setState(() {
-        _data = cart;
+        _setCart(cart);
         _offers = offers;
         _strips = strips;
         _loading = false;
-        _pruneApplied();
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -219,6 +238,8 @@ class _CartScreenState extends State<CartScreen> {
   void _setCart(RetailerCart cart) {
     _data = cart;
     _pruneApplied();
+    CatalogTabState.cartCountNotifier.value =
+        cart.items.isEmpty ? 0 : cart.itemsCount;
   }
 
   void _setItems(List<CartItem> items) {
@@ -258,6 +279,7 @@ class _CartScreenState extends State<CartScreen> {
         },
       );
       // plus/minus return data:null, so reload cart to get the real qty.
+      RetailerService.invalidateCatalogCache();
       final cart = await RetailerService.getCart();
       if (!mounted) return;
       setState(() => _setCart(cart));
@@ -286,6 +308,7 @@ class _CartScreenState extends State<CartScreen> {
         body: {'action': 'delete', 'cart_id': item.cartId},
       );
       // delete returns data:null, so reload cart to show the real state.
+      RetailerService.invalidateCatalogCache();
       final cart = await RetailerService.getCart();
       if (!mounted) return;
       setState(() => _setCart(cart));
@@ -848,6 +871,7 @@ class _CartScreenState extends State<CartScreen> {
     );
     // Order placed -> server cleared the cart, so reload (shows empty state).
     if (placed == true && mounted) {
+      RetailerService.invalidateCatalogCache();
       _appliedByProduct.clear();
       await _load();
     }

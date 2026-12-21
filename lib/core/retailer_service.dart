@@ -63,6 +63,12 @@ class RetailerService {
     return _catalogCache;
   }
 
+  static void invalidateCatalogCache() {
+    _catalogCache = null;
+    _catalogCacheKey = null;
+    _catalogCacheAt = null;
+  }
+
   static Future<ProductsCatalog> getProducts({
     String search = '',
     int categoryId = 0,
@@ -147,6 +153,7 @@ class RetailerService {
         'quantity': quantity,
       },
     );
+    invalidateCatalogCache();
     return AddToCartResult.fromJson(_dataOf(res));
   }
 
@@ -242,7 +249,7 @@ class RetailerService {
     return ItemPreview.fromJson(_dataOf(res));
   }
 
-  static NotificationsPage _parseNotifications(Map<String, dynamic> res) {
+  static NotificationsPage parseNotifications(Map<String, dynamic> res) {
     final data = res['data'];
     if (data is List) {
       final items = data
@@ -271,7 +278,7 @@ class RetailerService {
       'v1/retailer/notifications',
       query: {'page': page, 'limit': limit},
     );
-    return _parseNotifications(res);
+    return parseNotifications(res);
   }
 
   static Future<void> markNotificationRead(int id) async {
@@ -334,6 +341,7 @@ class RetailerService {
       query: body,
       form: true,
     );
+    invalidateCatalogCache();
     return _cartFrom(res);
   }
 

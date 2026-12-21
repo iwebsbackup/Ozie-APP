@@ -12,15 +12,48 @@ import '../widgets/app_widgets.dart';
 ///
 /// Photo upload (license_photo / shop_photos) is optional on the server and is
 /// intentionally not part of this step.
-class RetailerFormScreen extends StatefulWidget {
+class RetailerFormScreen extends StatelessWidget {
   final Session session;
   const RetailerFormScreen({super.key, required this.session});
 
   @override
-  State<RetailerFormScreen> createState() => _RetailerFormScreenState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Retailer Registration'),
+        backgroundColor: AppColors.bg,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+      ),
+      body: RetailerFormBody(session: session),
+    );
+  }
 }
 
-class _RetailerFormScreenState extends State<RetailerFormScreen> {
+/// Reusable Retailer Registration form body used both in [RetailerFormScreen]
+/// and embedded inside the Salesman DSR "Retailer Form" tab.
+class RetailerFormBody extends StatefulWidget {
+  final Session session;
+  final bool embedded;
+  final bool prefillSessionContact;
+  final String submitLabel;
+  final Future<void> Function(Map<String, dynamic> form)? onSubmitForm;
+
+  const RetailerFormBody({
+    super.key,
+    required this.session,
+    this.embedded = false,
+    this.prefillSessionContact = true,
+    this.submitLabel = 'Submit Registration',
+    this.onSubmitForm,
+  });
+
+  @override
+  State<RetailerFormBody> createState() => _RetailerFormBodyState();
+}
+
+class _RetailerFormBodyState extends State<RetailerFormBody> {
   final _formKey = GlobalKey<FormState>();
 
   final _licenseName = TextEditingController();
@@ -84,8 +117,10 @@ class _RetailerFormScreenState extends State<RetailerFormScreen> {
   @override
   void initState() {
     super.initState();
-    _contact.text = widget.session.user.mobile ?? '';
-    _email.text = widget.session.user.email ?? '';
+    if (widget.prefillSessionContact) {
+      _contact.text = widget.session.user.mobile ?? '';
+      _email.text = widget.session.user.email ?? '';
+    }
     _contactFocus.addListener(() {
       if (!_contactFocus.hasFocus) _checkContact();
     });
@@ -314,10 +349,14 @@ class _RetailerFormScreenState extends State<RetailerFormScreen> {
 
     setState(() => _submitting = true);
     try {
-      final session = await OnboardingService.submitRetailerForm(form);
-      if (!mounted) return;
-      showStatus(context, 'Retailer form submitted successfully!');
-      Navigator.of(context).pop<Session>(session);
+      if (widget.onSubmitForm != null) {
+        await widget.onSubmitForm!(form);
+      } else {
+        final session = await OnboardingService.submitRetailerForm(form);
+        if (!mounted) return;
+        showStatus(context, 'Retailer form submitted successfully!');
+        Navigator.of(context).pop<Session>(session);
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       showStatus(context, e.message, error: true);
@@ -416,256 +455,254 @@ class _RetailerFormScreenState extends State<RetailerFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Retailer Registration'),
-        backgroundColor: AppColors.bg,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        elevation: 0,
+    final fields = <Widget>[
+      _sectionTitle('License & Shop'),
+      LabeledField(
+        label: 'License Retailer Name *',
+        controller: _licenseName,
+        hint: 'Name on the license',
+        textInputAction: TextInputAction.next,
+        validator: requiredValidator,
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          children: [
-            _sectionTitle('License & Shop'),
-            LabeledField(
-              label: 'License Retailer Name *',
-              controller: _licenseName,
-              hint: 'Name on the license',
-              textInputAction: TextInputAction.next,
-              validator: requiredValidator,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'License Number *',
-              controller: _licenseNo,
-              hint: 'Enter license number',
-              focusNode: _licenseFocus,
-              textInputAction: TextInputAction.next,
-              validator: requiredValidator,
-            ),
-            _availability(_licenseAvailable, _checkingLicense),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Shop Name *',
-              controller: _shopName,
-              hint: 'Enter shop name',
-              textInputAction: TextInputAction.next,
-              validator: requiredValidator,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Contact Number *',
-              controller: _contact,
-              hint: '10 digit mobile number',
-              keyboardType: TextInputType.phone,
-              focusNode: _contactFocus,
-              textInputAction: TextInputAction.next,
-              validator: _req10,
-            ),
-            _availability(_contactAvailable, _checkingContact),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Alternate Contact Number',
-              controller: _altContact,
-              hint: '10 digit mobile number',
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.next,
-              validator: _opt10,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Email',
-              controller: _email,
-              hint: 'Enter email address',
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              validator: _emailValidator,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Shop Operator Name',
-              controller: _opName,
-              textInputAction: TextInputAction.next,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Shop Operator Contact Number',
-              controller: _opNumber,
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.next,
-              validator: _opt10,
-            ),
-            const SizedBox(height: 14),
-            LabeledDropdown(
-              label: 'Outlet Type',
-              hint: 'Select outlet type',
-              items: kOutletTypes,
-              value: _outlet,
-              onChanged: (v) => setState(() => _outlet = v ?? kOutletTypes.first),
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Area / Territory',
-              controller: _areaTerritory,
-              textInputAction: TextInputAction.next,
-            ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'License Number *',
+        controller: _licenseNo,
+        hint: 'Enter license number',
+        focusNode: _licenseFocus,
+        textInputAction: TextInputAction.next,
+        validator: requiredValidator,
+      ),
+      _availability(_licenseAvailable, _checkingLicense),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Shop Name *',
+        controller: _shopName,
+        hint: 'Enter shop name',
+        textInputAction: TextInputAction.next,
+        validator: requiredValidator,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Contact Number *',
+        controller: _contact,
+        hint: '10 digit mobile number',
+        keyboardType: TextInputType.phone,
+        focusNode: _contactFocus,
+        textInputAction: TextInputAction.next,
+        validator: _req10,
+      ),
+      _availability(_contactAvailable, _checkingContact),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Alternate Contact Number',
+        controller: _altContact,
+        hint: '10 digit mobile number',
+        keyboardType: TextInputType.phone,
+        textInputAction: TextInputAction.next,
+        validator: _opt10,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Email',
+        controller: _email,
+        hint: 'Enter email address',
+        keyboardType: TextInputType.emailAddress,
+        textInputAction: TextInputAction.next,
+        validator: _emailValidator,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Shop Operator Name',
+        controller: _opName,
+        textInputAction: TextInputAction.next,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Shop Operator Contact Number',
+        controller: _opNumber,
+        keyboardType: TextInputType.phone,
+        textInputAction: TextInputAction.next,
+        validator: _opt10,
+      ),
+      const SizedBox(height: 14),
+      LabeledDropdown(
+        label: 'Outlet Type',
+        hint: 'Select outlet type',
+        items: kOutletTypes,
+        value: _outlet,
+        onChanged: (v) => setState(() => _outlet = v ?? kOutletTypes.first),
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Area / Territory',
+        controller: _areaTerritory,
+        textInputAction: TextInputAction.next,
+      ),
 
-            _sectionTitle('Shop Location'),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: (_submitting || _fetchingLocation) ? null : _fetchLocation,
-                icon: _fetchingLocation
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.my_location, size: 18),
-                label: Text(
-                  _fetchingLocation ? 'Fetching location...' : 'Fetch Current Location',
-                  style: const TextStyle(fontSize: 13),
-                ),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  foregroundColor: AppColors.blue,
-                  side: const BorderSide(color: AppColors.blue),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Shop / Building Number *',
-              controller: _building,
-              textInputAction: TextInputAction.next,
-              validator: requiredValidator,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Street / Road Name *',
-              controller: _street,
-              textInputAction: TextInputAction.next,
-              validator: requiredValidator,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Landmark',
-              controller: _landmark,
-              textInputAction: TextInputAction.next,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Area / Locality *',
-              controller: _locality,
-              textInputAction: TextInputAction.next,
-              validator: requiredValidator,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'City *',
-              controller: _city,
-              textInputAction: TextInputAction.next,
-              validator: requiredValidator,
-            ),
-            const SizedBox(height: 14),
-            LabeledDropdown(
-              label: 'State *',
-              hint: 'Select State...',
-              items: kIndianStates,
-              value: _state,
-              onChanged: (v) => setState(() => _state = v),
-              validator: (v) => v == null ? 'Please select a state' : null,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Pincode *',
-              controller: _pincode,
-              hint: '6 digit pincode',
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.next,
-              validator: _pinValidator,
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Country',
-              controller: _country,
-              textInputAction: TextInputAction.next,
-            ),
-            const SizedBox(height: 14),
-            CheckboxListTile(
-              value: _confirmLocation,
-              onChanged: (v) => setState(() => _confirmLocation = v ?? false),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: const Text(
-                'I confirm that the shop location details above are verified.',
-                style: TextStyle(fontSize: 13, color: AppColors.text),
-              ),
-            ),
-
-            _sectionTitle('Business Details'),
-            _listField('Most Selling Brands *', _brands, 'Add brand'),
-            const SizedBox(height: 14),
-            _listField('Category Preference', _categories, 'Add category'),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Average Monthly Purchase (cases)',
-              controller: _purchaseCases,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.next,
-            ),
-            const SizedBox(height: 14),
-            LabeledDropdown(
-              label: 'Our Brand Availability',
-              hint: 'Select',
-              items: kYesNo,
-              value: _brandAvailability,
-              onChanged: (v) => setState(() => _brandAvailability = v ?? 'No'),
-            ),
-            const SizedBox(height: 14),
-            LabeledField(
-              label: 'Average Monthly Offtake',
-              controller: _offtake,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.next,
-            ),
-            const SizedBox(height: 14),
-            LabeledDropdown(
-              label: 'Out of Stock Frequency',
-              hint: 'Select',
-              items: kOutOfStockOptions,
-              value: _outOfStock,
-              onChanged: (v) => setState(() => _outOfStock = v ?? 'Medium'),
-            ),
-            const SizedBox(height: 14),
-            _listField('Retailer Expectations', _expectations, 'Add expectation'),
-
-            _sectionTitle('Score Card (1-5)'),
-            for (final entry in _scoreLabels.entries) ...[
-              LabeledDropdown(
-                label: entry.value,
-                hint: 'Select score',
-                items: kScoreOptions,
-                value: _scores[entry.key],
-                onChanged: (v) => setState(() => _scores[entry.key] = v ?? '3'),
-              ),
-              const SizedBox(height: 14),
-            ],
-
-            const SizedBox(height: 8),
-            GradientButton(
-              label: 'Submit Registration',
-              loading: _submitting,
-              onPressed: _submitting ? null : _submit,
-            ),
-          ],
+      _sectionTitle('Shop Location'),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          onPressed: (_submitting || _fetchingLocation) ? null : _fetchLocation,
+          icon: _fetchingLocation
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.my_location, size: 18),
+          label: Text(
+            _fetchingLocation ? 'Fetching location...' : 'Fetch Current Location',
+            style: const TextStyle(fontSize: 13),
+          ),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            foregroundColor: AppColors.blue,
+            side: const BorderSide(color: AppColors.blue),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
         ),
       ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Shop / Building Number *',
+        controller: _building,
+        textInputAction: TextInputAction.next,
+        validator: requiredValidator,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Street / Road Name *',
+        controller: _street,
+        textInputAction: TextInputAction.next,
+        validator: requiredValidator,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Landmark',
+        controller: _landmark,
+        textInputAction: TextInputAction.next,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Area / Locality *',
+        controller: _locality,
+        textInputAction: TextInputAction.next,
+        validator: requiredValidator,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'City *',
+        controller: _city,
+        textInputAction: TextInputAction.next,
+        validator: requiredValidator,
+      ),
+      const SizedBox(height: 14),
+      LabeledDropdown(
+        label: 'State *',
+        hint: 'Select State...',
+        items: kIndianStates,
+        value: _state,
+        onChanged: (v) => setState(() => _state = v),
+        validator: (v) => v == null ? 'Please select a state' : null,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Pincode *',
+        controller: _pincode,
+        hint: '6 digit pincode',
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.next,
+        validator: _pinValidator,
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Country',
+        controller: _country,
+        textInputAction: TextInputAction.next,
+      ),
+      const SizedBox(height: 14),
+      CheckboxListTile(
+        value: _confirmLocation,
+        onChanged: (v) => setState(() => _confirmLocation = v ?? false),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: const Text(
+          'I confirm that the shop location details above are verified.',
+          style: TextStyle(fontSize: 13, color: AppColors.text),
+        ),
+      ),
+
+      _sectionTitle('Business Details'),
+      _listField('Most Selling Brands *', _brands, 'Add brand'),
+      const SizedBox(height: 14),
+      _listField('Category Preference', _categories, 'Add category'),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Average Monthly Purchase (cases)',
+        controller: _purchaseCases,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.next,
+      ),
+      const SizedBox(height: 14),
+      LabeledDropdown(
+        label: 'Our Brand Availability',
+        hint: 'Select',
+        items: kYesNo,
+        value: _brandAvailability,
+        onChanged: (v) => setState(() => _brandAvailability = v ?? 'No'),
+      ),
+      const SizedBox(height: 14),
+      LabeledField(
+        label: 'Average Monthly Offtake',
+        controller: _offtake,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.next,
+      ),
+      const SizedBox(height: 14),
+      LabeledDropdown(
+        label: 'Out of Stock Frequency',
+        hint: 'Select',
+        items: kOutOfStockOptions,
+        value: _outOfStock,
+        onChanged: (v) => setState(() => _outOfStock = v ?? 'Medium'),
+      ),
+      const SizedBox(height: 14),
+      _listField('Retailer Expectations', _expectations, 'Add expectation'),
+
+      _sectionTitle('Score Card (1-5)'),
+      for (final entry in _scoreLabels.entries) ...[
+        LabeledDropdown(
+          label: entry.value,
+          hint: 'Select score',
+          items: kScoreOptions,
+          value: _scores[entry.key],
+          onChanged: (v) => setState(() => _scores[entry.key] = v ?? '3'),
+        ),
+        const SizedBox(height: 14),
+      ],
+
+      const SizedBox(height: 8),
+      GradientButton(
+        label: widget.submitLabel,
+        loading: _submitting,
+        onPressed: _submitting ? null : _submit,
+      ),
+    ];
+
+    return Form(
+      key: _formKey,
+      child: widget.embedded
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: fields,
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              children: fields,
+            ),
     );
   }
 }

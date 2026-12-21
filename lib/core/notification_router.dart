@@ -13,16 +13,72 @@ import '../screens/notification_media_screen.dart';
 import '../screens/pending_payments_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/tabs/orders_tab.dart';
-import '../widgets/app_widgets.dart';
 import '../screens/schemes_screen.dart';
 
 const Map<String, String> _kLinkTitles = {
   'orders': 'Orders',
+  'review_orders': 'Review Orders',
+  'review-orders': 'Review Orders',
+  'review_order': 'Review Orders',
+  'draft_order': 'Review Orders',
+  'draft_orders': 'Review Orders',
   'new_order': 'New Order',
   'catalog': 'Catalog',
   'bank_card': 'Bank Card',
   'team': 'My Team',
 };
+
+const Set<String> _kReviewOrderKeys = {
+  'review_orders',
+  'review-orders',
+  'review_order',
+  'draft_order',
+  'draft_orders',
+};
+
+bool isReviewOrderNotificationKey(String? raw) {
+  final k = (raw ?? '').trim().toLowerCase();
+  return _kReviewOrderKeys.contains(k);
+}
+
+bool isDraftOrderReviewNotification({
+  String? link,
+  String? title,
+  String? message,
+}) {
+  if (isReviewOrderNotificationKey(link)) return true;
+  final combined = '${title ?? ''} ${message ?? ''}'.toLowerCase();
+  return combined.contains('draft order') ||
+      combined.contains('submitted for your review') ||
+      combined.contains('new order for review');
+}
+
+int? extractDraftOrderId(String? text, {int? relatedId}) {
+  final raw = (text ?? '').trim();
+  if (raw.isNotEmpty) {
+    final m = RegExp(r'#(\d+)').firstMatch(raw) ??
+        RegExp(r'\border\s*#?\s*(\d+)\b', caseSensitive: false).firstMatch(raw);
+    if (m != null) {
+      final parsed = int.tryParse(m.group(1)!);
+      if (parsed != null && parsed > 0) return parsed;
+    }
+  }
+  if (relatedId != null && relatedId > 0) return relatedId;
+  return null;
+}
+
+String? resolveRetailerNotificationLink({
+  String? link,
+  String? title,
+  String? message,
+}) {
+  final l = (link ?? '').trim();
+  if (l.isNotEmpty) return l;
+  if (isDraftOrderReviewNotification(title: title, message: message)) {
+    return 'review_orders';
+  }
+  return null;
+}
 
 const Set<String> _kVideoExts = {
   '.mp4',
@@ -153,32 +209,33 @@ bool openNotificationLink(
   NavigatorState nav,
   String? link, {
   String? title,
+  int? highlightOrderId,
 }) {
   final raw = (link ?? '').trim();
-  DebugLog.log('router raw="$raw"');
+  DebugLog.log('router raw="$raw"', tag: 'PUSH');
   if (raw.isEmpty) return false;
 
   if (_isWebUrl(raw)) {
-    DebugLog.log('router -> open url');
+    DebugLog.log('router -> open url', tag: 'PUSH');
     unawaited(openExternalNotificationUrl(raw, nav: nav, title: title));
     return true;
   }
 
   final key = raw.toLowerCase();
-  DebugLog.log('router key=$key');
+  DebugLog.log('router key=$key', tag: 'PUSH');
   Widget screen;
   switch (key) {
     // Real screens. Only the retailer panel has screens; admin offers
     // these only when target = Retailers. Other panels use https links.
+    case 'review_orders':
+    case 'review-orders':
+    case 'review_order':
+    case 'draft_order':
+    case 'draft_orders':
+      screen = ReviewOrdersScreen(highlightOrderId: highlightOrderId);
+      break;
     case 'orders':
-      screen = Scaffold(
-        appBar: AppBar(
-          title: const Text('Orders'),
-          backgroundColor: AppColors.card,
-          surfaceTintColor: Colors.transparent,
-        ),
-        body: const OrdersTab(),
-      );
+      screen = const ReviewOrdersScreen();
       break;
     case 'schemes':
       screen = const SchemesScreen();
@@ -219,10 +276,16 @@ bool openNotificationMedia(
   String? videoUrl,
   String? locationUrl,
   String? title,
+  int? highlightOrderId,
 }) {
   final l = (link ?? '').trim();
   if (l.isNotEmpty) {
-    return openNotificationLink(nav, l, title: title);
+    return openNotificationLink(
+      nav,
+      l,
+      title: title,
+      highlightOrderId: highlightOrderId,
+    );
   }
   final v = (videoUrl ?? '').trim();
   if (v.isNotEmpty) {

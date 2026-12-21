@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'api_client.dart';
 import 'config.dart';
+import 'debug_log.dart';
 import 'location_tracker.dart';
 import 'models.dart';
 import 'push_service.dart';
@@ -24,11 +25,18 @@ class AuthService {
     final data = _dataOf(res);
     final token = data['token'];
     if (token is! String || token.isEmpty) {
+      DebugLog.warn('loginResult missing token in response', tag: 'AUTH');
       throw ApiException('Unexpected server response.');
     }
     await _api.saveToken(token);
+    final session = Session.fromData(data);
+    await _api.saveSession(session.toJson());
+    DebugLog.log(
+      'logged in id=${session.user.id} type=${session.user.userType} next=${session.nextScreen}',
+      tag: 'AUTH',
+    );
     unawaited(PushService.register(force: true));
-    return Session.fromData(data);
+    return session;
   }
 
   static Future<Session> login(String loginId, String password) async {
@@ -116,13 +124,37 @@ class AuthService {
     return (res['message'] as String?) ?? 'New code sent.';
   }
 
-  static Future<Session> me() async {
-    final res = await _api.get('v1/auth/me');
+  static Future<Session> me({
+    Duration? receiveTimeout,
+    bool triggerOnUnauthorized = true,
+  }) async {
+    final res = await _api.get(
+      'v1/auth/me',
+      receiveTimeout: receiveTimeout,
+      triggerOnUnauthorized: triggerOnUnauthorized,
+    );
     unawaited(PushService.register());
-    return Session.fromData(_dataOf(res));
+    final session = Session.fromData(_dataOf(res));
+    await _api.saveSession(session.toJson());
+    DebugLog.log(
+      'me() id=${session.user.id} type=${session.user.userType} next=${session.nextScreen}',
+      tag: 'AUTH',
+    );
+    return session;
+  }
+
+  static Future<Session?> loadCachedSession() async {
+    final data = await _api.loadSession();
+    if (data == null || data['user'] is! Map) return null;
+    try {
+      return Session.fromData(data);
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<void> logout() async {
+    DebugLog.log('logout started', tag: 'AUTH');
     await LocationTracker.stop();
     await PushService.unregister(); // token abhi valid hai, pehle hatao
     try {

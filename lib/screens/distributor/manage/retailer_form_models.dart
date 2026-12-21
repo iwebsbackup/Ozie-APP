@@ -28,9 +28,15 @@ List<String> _fList(dynamic v) {
           .toList();
     }
   } catch (_) {}
-  return RegExp(r'"([^"\[\]]+)"')
+  final quoted = RegExp(r'"([^"\[\]]+)"')
       .allMatches(s)
       .map((m) => m.group(1)!.trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
+  if (quoted.isNotEmpty) return quoted;
+  return s
+      .split(',')
+      .map((e) => e.trim())
       .where((e) => e.isNotEmpty)
       .toList();
 }
@@ -76,8 +82,10 @@ class RetailerForm {
   final String distApprovedAt;
   final String finalStatus;
   final String createdAt;
+  final String salesmanName;
   final String licensePhotoUrl;
   final List<String> shopPhotoUrls;
+  final Map<String, dynamic> raw;
 
   const RetailerForm({
     required this.id,
@@ -119,20 +127,41 @@ class RetailerForm {
     this.distApprovedAt = '',
     this.finalStatus = '',
     this.createdAt = '',
+    this.salesmanName = '',
     this.licensePhotoUrl = '',
     this.shopPhotoUrls = const [],
+    this.raw = const {},
   });
 
   factory RetailerForm.fromJson(Map<String, dynamic> j) {
     final addr = _fs(j['full_address']).isNotEmpty
         ? _fs(j['full_address'])
         : _fs(j['exact_location']);
+    final vendor = _fs(j['license_vendor_name']).isNotEmpty
+        ? _fs(j['license_vendor_name'])
+        : (_fs(j['license_retailer_name']).isNotEmpty
+            ? _fs(j['license_retailer_name'])
+            : _fs(j['vendor_name']));
+    final contact = _fs(j['contact_number']).isNotEmpty
+        ? _fs(j['contact_number'])
+        : _fs(j['mobile']);
+    final tlStatus = _fs(j['tl_review_status']).isNotEmpty
+        ? _fs(j['tl_review_status'])
+        : _fs(j['review_status']);
+    final finalStatus = _fs(j['final_status']).isNotEmpty
+        ? _fs(j['final_status'])
+        : _fs(j['status']);
+    final created = _fs(j['created_at']).isNotEmpty
+        ? _fs(j['created_at'])
+        : (_fs(j['submitted_at']).isNotEmpty
+            ? _fs(j['submitted_at'])
+            : _fs(j['date_created']));
     return RetailerForm(
       id: _fi(j['id']),
       shopName: _fs(j['shop_name']),
-      vendorName: _fs(j['license_vendor_name']),
+      vendorName: vendor,
       licenseNumber: _fs(j['license_number']),
-      contact: _fs(j['contact_number']),
+      contact: contact,
       altContact: _fs(j['alternate_contact_number']),
       email: _fs(j['email']),
       address: addr,
@@ -153,7 +182,7 @@ class RetailerForm {
       support: _fi(j['support_towards_brand']),
       totalScore: _fi(j['total_score']),
       averageScore: _fs(j['average_score']),
-      tlStatus: _fs(j['tl_review_status']),
+      tlStatus: tlStatus,
       tlCategory: _fs(j['tl_category']),
       tlCreditLimit: _fd(j['tl_suggested_credit_limit']),
       tlCreditDays: _fi(j['tl_suggested_credit_duration']),
@@ -165,8 +194,9 @@ class RetailerForm {
       distCreditDays: _fi(j['distributor_credit_duration']),
       distComments: _fs(j['distributor_comments']),
       distApprovedAt: _fs(j['distributor_approved_at']),
-      finalStatus: _fs(j['final_status']),
-      createdAt: _fs(j['created_at']),
+      finalStatus: finalStatus,
+      createdAt: created,
+      salesmanName: _fs(j['salesman_name']),
       licensePhotoUrl: _fs(j['license_photo_url']),
       shopPhotoUrls: j['shop_photo_urls'] is List
           ? (j['shop_photo_urls'] as List)
@@ -174,10 +204,15 @@ class RetailerForm {
               .where((e) => e.isNotEmpty)
               .toList()
           : const [],
+      raw: Map<String, dynamic>.from(j),
     );
   }
 
-  String get title => shopName.isNotEmpty ? shopName : vendorName;
+  String get title {
+    if (shopName.isNotEmpty) return shopName;
+    if (vendorName.isNotEmpty) return vendorName;
+    return id > 0 ? 'Form #$id' : 'Retailer Form';
+  }
   String get place => [city, state].where((e) => e.isNotEmpty).join(', ');
 }
 
@@ -186,12 +221,16 @@ class RetailerFormPage {
   final int total;
   final int page;
   final int totalPages;
+  final int? reviewedCount;
+  final int? pendingCount;
   final List<RetailerForm> forms;
 
   const RetailerFormPage({
     this.total = 0,
     this.page = 1,
     this.totalPages = 1,
+    this.reviewedCount,
+    this.pendingCount,
     this.forms = const [],
   });
 
@@ -199,20 +238,51 @@ class RetailerFormPage {
     final pg = j['pagination'] is Map
         ? Map<String, dynamic>.from(j['pagination'] as Map)
         : const <String, dynamic>{};
-    final raw = j['forms'] is List
-        ? j['forms'] as List
-        : (j['retailer_forms'] is List ? j['retailer_forms'] as List : const []);
-    final page = _fi(pg['page']);
+    final rawList = j['forms'] ??
+        j['retailer_forms'] ??
+        j['vendors'] ??
+        j['vendor_reviews'] ??
+        j['reviews'] ??
+        j['items'] ??
+        j['records'] ??
+        j['history'] ??
+        j['list'] ??
+        j['rows'] ??
+        (j['data'] is List ? j['data'] : null);
+    final raw = rawList is List ? rawList : const [];
+    final page = _fi(pg['page'] ?? pg['current_page']);
     final pages = _fi(pg['total_pages']);
-    final summary = j['summary'] is Map ? j['summary'] as Map : const {};
+    final summary = <String, dynamic>{
+      if (j['counts'] is Map) ...Map<String, dynamic>.from(j['counts'] as Map),
+      if (j['summary'] is Map) ...Map<String, dynamic>.from(j['summary'] as Map),
+    };
+    int? optInt(List<String> keys) {
+      for (final k in keys) {
+        if (summary.containsKey(k) && summary[k] != null) return _fi(summary[k]);
+        if (j.containsKey(k) && j[k] != null) return _fi(j[k]);
+      }
+      return null;
+    }
+
+    final forms = raw
+        .whereType<Map>()
+        .map((e) => RetailerForm.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final parsedTotal = _fi(
+      pg['total'] ??
+          pg['total_items'] ??
+          pg['total_records'] ??
+          summary['total'] ??
+          summary['total_forms'] ??
+          summary['total_records'],
+    );
     return RetailerFormPage(
-      total: _fi(pg['total'] ?? summary['total']),
+      total: parsedTotal == 0 && forms.isNotEmpty ? forms.length : parsedTotal,
       page: page < 1 ? 1 : page,
       totalPages: pages < 1 ? 1 : pages,
-      forms: raw
-          .whereType<Map>()
-          .map((e) => RetailerForm.fromJson(Map<String, dynamic>.from(e)))
-          .toList(),
+      reviewedCount: optInt(['reviewed', 'reviewed_count', 'approved_count']),
+      pendingCount: optInt(['pending', 'pending_count']),
+      forms: forms,
     );
   }
 }

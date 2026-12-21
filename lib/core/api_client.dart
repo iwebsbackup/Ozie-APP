@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'config.dart';
+import 'debug_log.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -22,6 +23,7 @@ class ApiClient {
   static final ApiClient instance = ApiClient._();
 
   static const String _tokenKey = 'ozie_token';
+  static const String _sessionKey = 'ozie_session';
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String? _token;
 
@@ -49,7 +51,18 @@ class ApiClient {
   String? get token => _token;
 
   Future<void> loadToken() async {
-    _token = await _storage.read(key: _tokenKey);
+    try {
+      _token = await _storage
+          .read(key: _tokenKey)
+          .timeout(const Duration(seconds: 4));
+    } catch (e) {
+      // Encrypted storage can throw after APK reinstall / Android backup restore.
+      DebugLog.warn('loadToken failed -> resetting token: $e', tag: 'AUTH');
+      _token = null;
+      try {
+        await _storage.delete(key: _tokenKey).timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
   }
 
   Future<void> saveToken(String token) async {
@@ -60,6 +73,27 @@ class ApiClient {
   Future<void> clearToken() async {
     _token = null;
     await _storage.delete(key: _tokenKey);
+    try {
+      await _storage.delete(key: _sessionKey);
+    } catch (_) {}
+  }
+
+  Future<void> saveSession(Map<String, dynamic> data) async {
+    try {
+      await _storage.write(key: _sessionKey, value: jsonEncode(data));
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> loadSession() async {
+    try {
+      final raw = await _storage
+          .read(key: _sessionKey)
+          .timeout(const Duration(seconds: 4));
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
   }
 
   /// Appends filters as `&k=v` so they do not wipe `?route=` on the base URL.
@@ -80,8 +114,16 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? query,
     String? tokenOverride,
+    Duration? receiveTimeout,
+    bool triggerOnUnauthorized = true,
   }) =>
-      _send('GET', _withQuery(path, query), tokenOverride: tokenOverride);
+      _send(
+        'GET',
+        _withQuery(path, query),
+        tokenOverride: tokenOverride,
+        receiveTimeout: receiveTimeout,
+        triggerOnUnauthorized: triggerOnUnauthorized,
+      );
 
   Future<Map<String, dynamic>> post(
     String path, {
@@ -110,7 +152,10 @@ class ApiClient {
     FormData? formData,
     String? tokenOverride,
     Duration? receiveTimeout,
+    bool triggerOnUnauthorized = true,
   }) async {
+    final sw = Stopwatch()..start();
+    DebugLog.log('-> $method $path', tag: 'API');
     try {
       // tokenOverride = separate login (e.g. delivery boy test login).
       final headers = <String, dynamic>{
@@ -142,20 +187,44 @@ class ApiClient {
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         if (map['success'] == false) {
+          final msg = (map['message'] as String?) ?? 'Request failed.';
+          DebugLog.warn(
+            '<- ${res.statusCode} $method $path (${sw.elapsedMilliseconds}ms) success=false msg="$msg"',
+            tag: 'API',
+          );
           throw ApiException(
-            (map['message'] as String?) ?? 'Request failed.',
+            msg,
             statusCode: res.statusCode,
             errors: map['errors'] is Map
                 ? Map<String, dynamic>.from(map['errors'] as Map)
                 : null,
           );
         }
+        DebugLog.log(
+          '<- ${res.statusCode} $method $path (${sw.elapsedMilliseconds}ms)',
+          tag: 'API',
+        );
         return map;
       }
+      final preview = data?.toString() ?? 'null';
+      DebugLog.warn(
+        '<- ${res.statusCode} $method $path unexpected body: '
+        '${preview.length > 160 ? preview.substring(0, 160) : preview}',
+        tag: 'API',
+      );
       throw ApiException('Unexpected server response.');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
       final data = e.response?.data;
+      final preview = data is String && data.length > 240
+          ? data.substring(0, 240)
+          : '$data';
+      DebugLog.error(
+        'API $method $path (${sw.elapsedMilliseconds}ms)',
+        'type=${e.type.name} code=$code err=${e.error} body=$preview',
+        null,
+        'API',
+      );
       if (kDebugMode) {
         debugPrint('[API] ${e.requestOptions.method} ${e.requestOptions.uri}\n'
             '      type=${e.type} code=$code\n'
@@ -164,8 +233,9 @@ class ApiClient {
       }
 
       if (code == 401 && auth && hasToken && tokenOverride == null) {
+        DebugLog.warn('401 Unauthorized on $path -> clearing token', tag: 'AUTH');
         await clearToken();
-        onUnauthorized?.call();
+        if (triggerOnUnauthorized) onUnauthorized?.call();
       }
 
       final serverMsg = _serverMessage(data);

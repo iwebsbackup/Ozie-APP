@@ -4,11 +4,14 @@ import '../../core/api_client.dart';
 import '../../core/models.dart' hide DashboardOrder, DashboardPendingPayment;
 import '../../widgets/app_widgets.dart';
 import 'core/distributor_dashboard_models.dart';
+import 'service/distributor_cart_service.dart';
+import 'service/distributor_catalog_service.dart';
 import 'service/distributor_service.dart';
 import 'distributor_broadcast_screen.dart';
 import 'distributor_catalog_screen.dart';
 import 'distributor_orders_screen.dart';
 import 'distributor_widgets.dart';
+import 'manage/distributor_pending_payments_screen.dart';
 import 'manage/payments_screen.dart';
 import 'order_detail_screen.dart';
 import 'salesman_tracking_screen.dart';
@@ -41,6 +44,8 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
   void initState() {
     super.initState();
     _load();
+    DistributorCatalogService.prefetchOrderCatalog();
+    DistributorCartService.instance.refresh().catchError((_) {});
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -80,6 +85,15 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
   /// View all: the Orders screen (not the Dispatch tab).
   void _openApprovedOrders() =>
       _push(DistributorOrdersScreen(onSelectTab: widget.onSelectTab));
+
+  Future<void> _openPendingPayments() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const DistributorPendingPaymentsScreen(),
+      ),
+    );
+    if (mounted) _load(silent: true);
+  }
 
   void _onAction(DashboardAction a) {
     switch (a.key) {
@@ -156,7 +170,7 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
           SizedBox(height: context.fit(24)),
           _SectionHeader(
             'Pending Payments',
-            onViewAll: () => _comingSoon('Pending Payments'),
+            onViewAll: _openPendingPayments,
           ),
           SizedBox(height: context.fit(12)),
           if (d.pendingPayments.isEmpty)
@@ -383,42 +397,45 @@ class _DistributorHomeTabState extends State<DistributorHomeTab> {
 
   Widget _paymentRow(DashboardPendingPayment p) {
     final color = p.isOverdue ? AppColors.dangerText : kAmber;
-    return Padding(
-      padding: const EdgeInsets.all(14),
-      child: Row(children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(p.retailerName,
+    return InkWell(
+      onTap: _openPendingPayments,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(p.retailerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: context.fit(16),
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.text)),
+                  const SizedBox(height: 3),
+                  Text(
+                    [
+                      p.invoiceNumber,
+                      if (p.dueDate != null) 'Due ${_day(p.dueDate)}',
+                    ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: context.fit(16),
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.text)),
-                const SizedBox(height: 3),
-                Text(
-                  [
-                    p.invoiceNumber,
-                    if (p.dueDate != null) 'Due ${_day(p.dueDate)}',
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: context.fit(14), color: AppColors.muted),
-                ),
-              ],
+                    style: TextStyle(fontSize: context.fit(14), color: AppColors.muted),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(_inr(p.dueAmount),
-                style: TextStyle(
-                    fontSize: context.fit(16), fontWeight: FontWeight.w700, color: color)),
-            const SizedBox(height: 4),
-            StatusPill(label: p.statusLabel, color: color),
-          ]),
-      ]),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(_inr(p.dueAmount),
+                  style: TextStyle(
+                      fontSize: context.fit(16), fontWeight: FontWeight.w700, color: color)),
+              const SizedBox(height: 4),
+              StatusPill(label: p.statusLabel, color: color),
+            ]),
+        ]),
+      ),
     );
   }
 }

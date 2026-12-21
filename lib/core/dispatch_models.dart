@@ -53,19 +53,25 @@ class DispatchItem {
   factory DispatchItem.fromJson(Map<String, dynamic> j) {
     final received = _dpBool(j['is_received']);
     return DispatchItem(
-      orderId: _dpInt(j['order_id']),
+      orderId: _dpInt(j['order_id'] ?? j['id']),
       type: (j['type'] ?? 'order').toString(),
       invoiceNumber: (j['invoice_number'] ?? '').toString(),
-      customerName: (j['customer_name'] ?? '').toString(),
+      customerName: (j['customer_name'] ??
+              j['shop_name'] ??
+              j['retailer_name'] ??
+              '')
+          .toString(),
       city: (j['city'] ?? '').toString(),
-      totalAmount: _dpDouble(j['total_amount']),
+      totalAmount: _dpDouble(
+        j['total_amount'] ?? j['subtotal'] ?? j['total'],
+      ),
       paymentStatus: (j['payment_status'] ?? '').toString(),
       giftCount: _dpInt(j['gift_count']),
       dispatchDate: _dpStr(j['dispatch_date']),
       dispatchStatus: (j['dispatch_status'] ?? (received ? 'Received' : 'Dispatched')).toString(),
       isReceived: received,
       canReceive: j.containsKey('can_receive') ? _dpBool(j['can_receive']) : !received,
-      invoicePdfUrl: _dpStr(j['invoice_pdf_url']),
+      invoicePdfUrl: _dpStr(j['invoice_pdf_url'] ?? j['pdf_url']),
       trackingInfo: _dpStr(j['tracking_info']),
     );
   }
@@ -116,8 +122,9 @@ class DispatchPage {
     final pg = j['pagination'] is Map
         ? Map<String, dynamic>.from(j['pagination'] as Map)
         : const <String, dynamic>{};
-    final list = j['items'] is List ? j['items'] as List : const [];
-    final page = _dpInt(pg['current_page']);
+    final rawList = j['items'] ?? j['orders'] ?? j['dispatch_history'];
+    final list = rawList is List ? rawList : const [];
+    final page = _dpInt(pg['current_page'] ?? pg['page']);
     final pages = _dpInt(pg['total_pages']);
     return DispatchPage(
       tab: (j['tab'] ?? 'orders').toString(),
@@ -125,7 +132,7 @@ class DispatchPage {
       totalSchemesGlobal: _dpInt(j['total_schemes_global']),
       page: page == 0 ? 1 : page,
       totalPages: pages == 0 ? 1 : pages,
-      totalItems: _dpInt(pg['total_items']),
+      totalItems: _dpInt(pg['total_items'] ?? pg['total']),
       hasNext: _dpBool(pg['has_next']),
       items: list
           .whereType<Map>()

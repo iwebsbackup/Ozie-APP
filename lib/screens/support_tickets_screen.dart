@@ -49,8 +49,23 @@ IconData _typeIcon(String type) {
   return Icons.support_agent_outlined;
 }
 
+typedef SupportTicketsFetcher = Future<SupportTicketsResult> Function();
+typedef SupportTicketRater = Future<void> Function({
+  required int ticketId,
+  required String rating,
+});
+
 class SupportTicketsScreen extends StatefulWidget {
-  const SupportTicketsScreen({super.key});
+  final SupportTicketsFetcher? fetchTickets;
+  final SupportTicketSubmitter? submitTicket;
+  final SupportTicketRater? rateTicket;
+
+  const SupportTicketsScreen({
+    super.key,
+    this.fetchTickets,
+    this.submitTicket,
+    this.rateTicket,
+  });
 
   @override
   State<SupportTicketsScreen> createState() => _SupportTicketsScreenState();
@@ -76,7 +91,7 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
       _error = null;
     });
     try {
-      final r = await RetailerService.getSupportTickets();
+      final r = await (widget.fetchTickets ?? RetailerService.getSupportTickets)();
       if (!mounted) return;
       setState(() {
         _items
@@ -121,7 +136,9 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
 
   Future<void> _newTicket() async {
     final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const SupportTicketFormScreen()),
+      MaterialPageRoute<bool>(
+        builder: (_) => SupportTicketFormScreen(submitTicket: widget.submitTicket),
+      ),
     );
     if (created == true && mounted) _load();
   }
@@ -136,7 +153,10 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
 
   Future<void> _rate(SupportTicket t, String rating) async {
     try {
-      await RetailerService.rateSupportTicket(ticketId: t.id, rating: rating);
+      await (widget.rateTicket ?? RetailerService.rateSupportTicket)(
+        ticketId: t.id,
+        rating: rating,
+      );
       if (!mounted) return;
       final i = _items.indexWhere((x) => x.id == t.id);
       if (i >= 0) setState(() => _items[i] = t.copyWithRating(rating));

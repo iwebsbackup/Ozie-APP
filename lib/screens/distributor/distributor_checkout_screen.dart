@@ -10,6 +10,7 @@ import 'core/distributor_checkout_models.dart';
 import 'distributor_checkout_success_screen.dart';
 import 'distributor_widgets.dart';
 import 'service/distributor_cart_service.dart';
+import 'service/distributor_catalog_service.dart';
 import 'service/distributor_checkout_service.dart';
 
 /// Distributor checkout.
@@ -258,7 +259,8 @@ class _DistributorCheckoutScreenState extends State<DistributorCheckoutScreen> {
         razorpaySignature: sig,
         amount: gw.amountRupees,
       );
-      // Cart is cleared on the server; refresh badge and cart screen.
+      // Cart is cleared on the server; refresh badge and invalidate catalog cache.
+      DistributorCatalogService.invalidateCache();
       try {
         await DistributorCartService.instance.refresh();
       } catch (_) {}

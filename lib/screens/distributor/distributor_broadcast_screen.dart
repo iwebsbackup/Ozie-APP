@@ -562,9 +562,9 @@ class _DistributorBroadcastScreenState
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (_, i) {
                         final b = _recentBroadcasts[i];
-                        final badge = b.targetMode == 'category'
+                        final badge = b.isCategory
                             ? 'Cat ${b.targetCategories.isEmpty ? "ALL" : b.targetCategories}'
-                            : 'Individual';
+                            : (b.isIndividual ? 'Individual' : 'Broadcast');
                         return Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(

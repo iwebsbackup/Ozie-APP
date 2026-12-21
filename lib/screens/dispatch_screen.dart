@@ -12,11 +12,29 @@ import '../widgets/app_widgets.dart';
 import 'invoice_view_screen.dart';
 import '../widgets/invoice_link.dart';
 
-/// Retailer dispatch history: Orders / Schemes tabs, search, infinite scroll,
-/// "Mark as Received" (delivery confirmation).
-/// API: GET/POST v1/retailer/dispatch-history.
+typedef DispatchHistoryFetcher = Future<DispatchPage> Function({
+  String tab,
+  String search,
+  int page,
+  int limit,
+});
+
+typedef DispatchMarkReceivedHandler = Future<String> Function(int orderId);
+
+/// Dispatch history: Orders / Schemes tabs, search, infinite scroll,
+/// and optional "Mark as Received" (delivery confirmation).
+/// API: GET/POST v1/retailer/dispatch-history (or v1/salesman/dispatch-history).
 class DispatchScreen extends StatefulWidget {
-  const DispatchScreen({super.key});
+  final DispatchHistoryFetcher? fetchDispatch;
+  final DispatchMarkReceivedHandler? onMarkReceived;
+  final bool allowMarkReceived;
+
+  const DispatchScreen({
+    super.key,
+    this.fetchDispatch,
+    this.onMarkReceived,
+    this.allowMarkReceived = true,
+  });
 
   @override
   State<DispatchScreen> createState() => _DispatchScreenState();
@@ -129,12 +147,18 @@ class _DispatchScreenState extends State<DispatchScreen>
                     tab: 'orders',
                     search: _search,
                     onCounts: _onCounts,
+                    fetchDispatch: widget.fetchDispatch,
+                    onMarkReceived: widget.onMarkReceived,
+                    allowMarkReceived: widget.allowMarkReceived,
                   ),
                   _DispatchList(
                     key: ValueKey('schemes|$_search'),
                     tab: 'schemes',
                     search: _search,
                     onCounts: _onCounts,
+                    fetchDispatch: widget.fetchDispatch,
+                    onMarkReceived: widget.onMarkReceived,
+                    allowMarkReceived: widget.allowMarkReceived,
                   ),
                 ],
               ),
@@ -150,12 +174,18 @@ class _DispatchList extends StatefulWidget {
   final String tab;
   final String search;
   final void Function(int orders, int schemes) onCounts;
+  final DispatchHistoryFetcher? fetchDispatch;
+  final DispatchMarkReceivedHandler? onMarkReceived;
+  final bool allowMarkReceived;
 
   const _DispatchList({
     super.key,
     required this.tab,
     required this.search,
     required this.onCounts,
+    this.fetchDispatch,
+    this.onMarkReceived,
+    this.allowMarkReceived = true,
   });
 
   @override
@@ -192,7 +222,8 @@ class _DispatchListState extends State<_DispatchList>
     super.dispose();
   }
 
-  Future<DispatchPage> _fetch(int page) => RetailerService.getDispatchHistory(
+  Future<DispatchPage> _fetch(int page) =>
+      (widget.fetchDispatch ?? RetailerService.getDispatchHistory)(
         tab: widget.tab,
         search: widget.search,
         page: page,
@@ -293,7 +324,8 @@ class _DispatchListState extends State<_DispatchList>
 
     setState(() => _receiving.add(it.orderId));
     try {
-      final msg = await RetailerService.markDispatchReceived(it.orderId);
+      final msg = await (widget.onMarkReceived ??
+          (int id) => RetailerService.markDispatchReceived(id))(it.orderId);
       if (!mounted) return;
       setState(() {
         _receiving.remove(it.orderId);
@@ -524,7 +556,8 @@ class _DispatchListState extends State<_DispatchList>
                 ),
             ],
           ),
-          if (it.invoicePdfUrl != null || it.canReceive) ...[
+          if (it.invoicePdfUrl != null ||
+              (widget.allowMarkReceived && it.canReceive)) ...[
             const SizedBox(height: 12),
             Row(
               children: [
@@ -535,7 +568,7 @@ class _DispatchListState extends State<_DispatchList>
                     label: const Text('Invoice'),
                   ),
                 const Spacer(),
-                if (it.canReceive)
+                if (widget.allowMarkReceived && it.canReceive)
                   FilledButton.icon(
                     style: FilledButton.styleFrom(backgroundColor: _accent),
                     onPressed: busy ? null : () => _markReceived(it),

@@ -192,15 +192,14 @@ class DistributorService {
     throw ApiException('Unexpected server response.');
   }
 
-  /// GET v1/distributor/dispatch  (status: pending | dispatched | all, search)
-  /// Only approved + fully paid orders are returned.
+  /// GET v1/distributor/dispatch-orders  (status: pending | dispatched | all, search)
   static Future<FulfillPage> getDispatchOrders({
     String status = 'pending',
     int page = 1,
     int limit = 15,
     String search = '',
   }) async {
-    final res = await _api.get('v1/distributor/dispatch', query: {
+    final res = await _api.get('v1/distributor/dispatch-orders', query: {
       'status': status,
       'page': page,
       'limit': limit,
@@ -213,7 +212,8 @@ class DistributorService {
     throw ApiException('Unexpected server response.');
   }
 
-  /// POST v1/distributor/dispatch  (multipart when [manualInvoice] given)
+  /// POST v1/distributor/dispatch-orders (falls back to v1/distributor/dispatch
+  /// if the server only exposes POST on the legacy route).
   /// Either [invoiceVerified] = true (use saved PDF) or [manualInvoice] bytes.
   static Future<DispatchResult> dispatchOrder({
     required int orderId,
@@ -238,18 +238,30 @@ class DistributorService {
       'eta': etaStr,
       'invoice_verified': invoiceVerified ? '1' : '0',
     };
-    final Map<String, dynamic> res;
-    if (manualInvoice != null) {
-      final form = FormData.fromMap({
-        ...fields,
-        'manual_invoice': MultipartFile.fromBytes(
-          manualInvoice,
-          filename: manualInvoiceName,
-        ),
-      });
-      res = await _api.post('v1/distributor/dispatch', formData: form);
-    } else {
-      res = await _api.post('v1/distributor/dispatch', body: fields);
+
+    Future<Map<String, dynamic>> send(String route) {
+      if (manualInvoice != null) {
+        final form = FormData.fromMap({
+          ...fields,
+          'manual_invoice': MultipartFile.fromBytes(
+            manualInvoice,
+            filename: manualInvoiceName,
+          ),
+        });
+        return _api.post(route, formData: form);
+      }
+      return _api.post(route, body: fields);
+    }
+
+    Map<String, dynamic> res;
+    try {
+      res = await send('v1/distributor/dispatch-orders');
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405 || e.statusCode == 501) {
+        res = await send('v1/distributor/dispatch');
+      } else {
+        rethrow;
+      }
     }
     final data = res['data'];
     if (data is Map) {

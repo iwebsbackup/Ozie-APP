@@ -9,12 +9,11 @@ import 'distributor_widgets.dart';
 import 'order_detail_screen.dart';
 
 /// Distributor order lists backed by:
-///   mode 'orders'   -> GET  v1/distributor/orders    (approved orders)
-///   mode 'dispatch' -> GET  v1/distributor/dispatch  (paid + approved)
-///                      POST v1/distributor/dispatch  (Dispatch button)
+///   mode 'orders'   -> GET  v1/distributor/orders          (approved orders)
+///   mode 'dispatch' -> GET  v1/distributor/dispatch-orders (ready / dispatched)
+///                      POST v1/distributor/dispatch-orders (Dispatch button)
 ///
-/// Dispatch tab filter: All / Dispatched / Pending. Search: shell top bar ->
-/// [setQuery] (both modes use the server `search` param).
+/// Dispatch tab filter: All / Dispatched / Pending. Search uses server `search`.
 class OrderTrackingTab extends StatefulWidget {
   /// Initial filter. Accepts old keys too: approved -> pending.
   final String initialTab;
@@ -111,7 +110,7 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
       ? DistributorService.getApprovedOrders(
           status: 'approved', page: page, limit: _limit, search: _query)
       : DistributorService.getDispatchOrders(
-          status: _tab, page: page, limit: _limit);
+          status: _tab, page: page, limit: _limit, search: _query);
 
   Future<void> _load({bool silent = false}) async {
     final gen = ++_gen;
@@ -186,21 +185,20 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
   @override
   Widget build(BuildContext context) {
     return Column(children: [
-      if (_isOrders)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: _SearchBox(
-            controller: _search,
-            hint: 'Invoice, retailer or city',
-            onSearch: (q) {
-              _query = q.trim();
-              _load();
-            },
-          ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: _SearchBox(
+          controller: _search,
+          hint: 'Invoice, retailer or city',
+          onSearch: (q) {
+            _query = q.trim();
+            _load();
+          },
         ),
+      ),
       if (!_isOrders && !widget.lockTab)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: _FilterBar(
             selected: _tab,
             count: _loading ? null : _total,
@@ -244,7 +242,10 @@ class OrderTrackingTabState extends State<OrderTrackingTab> {
               controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
-                  16, 4, 16, 24 + MediaQuery.paddingOf(context).bottom),
+                  16,
+                  4,
+                  16,
+                  (_isOrders ? 24 : 110) + MediaQuery.paddingOf(context).bottom),
               itemCount: _items.length + 1,
               itemBuilder: (_, i) {
                 if (i == _items.length) {

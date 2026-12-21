@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../../core/api_client.dart';
 import 'manage_models.dart';
+import 'pending_payments_models.dart';
 import 'retailer_form_models.dart';
 
 /// Distributor management APIs (retailers, payments, support, notifications,
@@ -31,6 +32,19 @@ class DistributorManageService {
   }) async {
     final res = await _api.get('v1/distributor/retailer-form-history',
         query: _q({'page': page, 'limit': limit, 'search': search.trim()}));
+    final rawData = res['data'];
+    if (rawData is List) {
+      return RetailerFormPage.fromJson({'forms': rawData});
+    }
+    if (rawData is Map) {
+      return RetailerFormPage.fromJson(Map<String, dynamic>.from(rawData));
+    }
+    if (res.containsKey('forms') ||
+        res.containsKey('retailer_forms') ||
+        res.containsKey('history') ||
+        res.containsKey('items')) {
+      return RetailerFormPage.fromJson(res);
+    }
     return RetailerFormPage.fromJson(_data(res));
   }
 
@@ -103,6 +117,33 @@ class DistributorManageService {
       'discount': discount,
       if (salesmanId != null && salesmanId > 0) 'salesman_id': salesmanId,
     });
+  }
+
+  // ───────── Pending Payments: v1/distributor/pending-payments ─────────
+
+  static Future<DistributorPendingPaymentsPage> getPendingPayments({
+    int page = 1,
+    int limit = 15,
+    String search = '',
+  }) async {
+    final res = await _api.get('v1/distributor/pending-payments',
+        query: _q({'page': page, 'limit': limit, 'search': search.trim()}));
+    final rawData = res['data'];
+    if (rawData is List) {
+      return DistributorPendingPaymentsPage.fromJson(
+          {'pending_payments': rawData});
+    }
+    if (rawData is Map) {
+      return DistributorPendingPaymentsPage.fromJson(
+          Map<String, dynamic>.from(rawData));
+    }
+    if (res.containsKey('pending_payments') ||
+        res.containsKey('invoices') ||
+        res.containsKey('payments') ||
+        res.containsKey('items')) {
+      return DistributorPendingPaymentsPage.fromJson(res);
+    }
+    return DistributorPendingPaymentsPage.fromJson(_data(res));
   }
 
   // ───────── Payments: v1/distributor/payments ─────────
@@ -355,8 +396,9 @@ class DistributorManageService {
     String locationAddress = '',
     String locationUrl = '',
   }) async {
+    final normalizedMode = targetMode.trim().toLowerCase();
     final fields = <String, dynamic>{
-      'target_mode': targetMode,
+      'target_mode': normalizedMode,
       if (categories.isNotEmpty) ...{
         'categories': categories.join(','),
         'category': categories.join(','),

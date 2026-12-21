@@ -13,10 +13,21 @@ import '../widgets/app_widgets.dart';
 import 'invoice_view_screen.dart';
 import '../widgets/invoice_link.dart';
 
-/// Retailer invoices list: search, status + date filter, infinite scroll.
+typedef InvoicesFetcher = Future<InvoicesPage> Function({
+  String search,
+  String status,
+  String date,
+  int page,
+  int limit,
+});
+
+/// Invoices list: search, status + date filter, infinite scroll.
 /// Tap a card -> [InvoiceViewScreen].
+/// API: GET v1/retailer/invoices (or v1/salesman/invoices).
 class InvoicesScreen extends StatefulWidget {
-  const InvoicesScreen({super.key});
+  final InvoicesFetcher? fetchInvoices;
+
+  const InvoicesScreen({super.key, this.fetchInvoices});
 
   @override
   State<InvoicesScreen> createState() => _InvoicesScreenState();
@@ -77,7 +88,8 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     super.dispose();
   }
 
-  Future<InvoicesPage> _fetch(int page) => RetailerService.getInvoices(
+  Future<InvoicesPage> _fetch(int page) =>
+      (widget.fetchInvoices ?? RetailerService.getInvoices)(
         search: _searchCtrl.text.trim(),
         status: _status,
         date: _date,
@@ -226,7 +238,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
       var page = 1;
       var totalPages = 1;
       do {
-        final p = await RetailerService.getInvoices(
+        final p = await (widget.fetchInvoices ?? RetailerService.getInvoices)(
           search: search,
           status: status,
           date: date,

@@ -297,9 +297,9 @@ class _DistributorCartScreenState extends State<DistributorCartScreen> {
             p,
             width: cardW,
             qty: _svc.qtyOf(p.id),
-            busy: _svc.isBusy(p.id),
-            onAdd: () => _run(() => _svc.add(p.id)),
-            onQty: (q) => _run(() => _svc.setQty(p.id, q)),
+            busy: false,
+            onAdd: () => _run(() => _svc.add(p.id, product: p)),
+            onQty: (q) => _run(() => _svc.setQty(p.id, q, product: p)),
           );
         },
       ),
@@ -592,6 +592,8 @@ class _ExploreCard extends StatelessWidget {
                         size: 32, color: AppColors.muted))
                 : Image.network(p.photoUrl,
                     fit: BoxFit.cover,
+                    cacheWidth: 360,
+                    filterQuality: FilterQuality.low,
                     errorBuilder: (_, _, _) => Container(
                         color: AppColors.bg,
                         child: const Icon(Icons.inventory_2_outlined,

@@ -25,10 +25,13 @@ class PagerInfo {
 
   factory PagerInfo.fromJson(dynamic j) {
     final m = _m(j);
+    final p = _i(m['page'] ?? m['current_page']);
+    final tp = _i(m['total_pages'] ?? m['last_page']);
+    final tot = _i(m['total'] ?? m['total_items'] ?? m['total_records']);
     return PagerInfo(
-      page: _i(m['page']) < 1 ? 1 : _i(m['page']),
-      totalPages: _i(m['total_pages']) < 1 ? 1 : _i(m['total_pages']),
-      total: _i(m['total']),
+      page: p < 1 ? 1 : p,
+      totalPages: tp < 1 ? 1 : tp,
+      total: tot,
     );
   }
 }
@@ -130,7 +133,7 @@ class RetailerItem {
         dateReg: _s(j['date_reg']),
         totalOrders: _i(j['total_orders']),
         lifetimeOrderValue: _d(j['lifetime_order_value']),
-        hasLoggedIn: _b(j['has_logged_in']),
+        hasLoggedIn: _b(j['has_logged_in'] ?? j['is_active_login']),
       );
 
   String get title => shopName.isNotEmpty ? shopName : name;
@@ -509,10 +512,12 @@ class NoticePage {
 
 class SalesmanItem {
   final int id;
+  final int userId;
   final String code;
   final String name;
   final String email;
   final String mobile;
+  final String address;
   final String city;
   final String state;
   final String postName;
@@ -527,10 +532,12 @@ class SalesmanItem {
 
   const SalesmanItem({
     required this.id,
+    this.userId = 0,
     this.code = '',
     this.name = '',
     this.email = '',
     this.mobile = '',
+    this.address = '',
     this.city = '',
     this.state = '',
     this.postName = '',
@@ -545,22 +552,51 @@ class SalesmanItem {
   });
 
   factory SalesmanItem.fromJson(Map<String, dynamic> j) => SalesmanItem(
-        id: _i(j['id']),
-        code: _s(j['salesmanid']),
-        name: _s(j['name']),
+        id: _i(j['id'] ?? j['salesman_id']),
+        userId: _i(j['user_id'] ?? j['salesman_user_id']),
+        code: _s(j['salesmanid']).isNotEmpty
+            ? _s(j['salesmanid'])
+            : (_s(j['salesman_code']).isNotEmpty
+                ? _s(j['salesman_code'])
+                : _s(j['code'])),
+        name: _s(j['name']).isNotEmpty
+            ? _s(j['name'])
+            : (_s(j['salesman_name']).isNotEmpty
+                ? _s(j['salesman_name'])
+                : _s(j['full_name'])),
         email: _s(j['email']),
-        mobile: _s(j['mobile']),
+        mobile: _s(j['mobile']).isNotEmpty
+            ? _s(j['mobile'])
+            : (_s(j['mobile_raw']).isNotEmpty
+                ? _s(j['mobile_raw'])
+                : (_s(j['phone']).isNotEmpty
+                    ? _s(j['phone'])
+                    : (_s(j['contact_number']).isNotEmpty
+                        ? _s(j['contact_number'])
+                        : (_s(j['display_mobile']).isNotEmpty
+                            ? _s(j['display_mobile'])
+                            : _s(j['mobile_masked']))))),
+        address: _s(j['address']),
         city: _s(j['city']),
         state: _s(j['state']),
-        postName: _s(j['post_name']),
+        postName: _s(j['post_name']).isNotEmpty
+            ? _s(j['post_name'])
+            : _s(j['designation']),
         status: _s(j['status']),
-        beatRoute: _s(j['beat_route_code']),
+        beatRoute: _s(j['beat_route_code']).isNotEmpty
+            ? _s(j['beat_route_code'])
+            : _s(j['beat_route']),
         routeDays: _s(j['route_days']),
         photoUrl: _s(j['photo_url']),
-        hasLoggedIn: _b(j['has_logged_in']),
-        assignedRetailers: _i(j['assigned_retailers']),
-        todayVisits: _i(j['today_visits']),
-        todayCollections: _d(j['today_collections']),
+        hasLoggedIn: _b(j['has_logged_in'] ?? j['is_active_login']),
+        assignedRetailers: _i(j['assigned_retailers'] ??
+            j['total_retailers'] ??
+            j['retailers_count'] ??
+            j['outlets_count']),
+        todayVisits: _i(j['today_visits'] ?? j['visits_today']),
+        todayCollections: _d(j['today_collections'] ??
+            j['today_collection'] ??
+            j['collections_today']),
       );
 
   bool get isActive => status.toLowerCase() == 'active';
@@ -585,15 +621,54 @@ class SalesmanPage {
   });
 
   factory SalesmanPage.fromJson(Map<String, dynamic> j) {
-    final sm = _m(j['summary']);
-    int? opt(String k) => sm.containsKey(k) ? _i(sm[k]) : null;
+    final sm = <String, dynamic>{
+      ..._m(j['counts']),
+      ..._m(j['stats']),
+      ..._m(j['overview']),
+      ..._m(j['summary']),
+    };
+    int? opt(String k) {
+      if (sm.containsKey(k) && sm[k] != null) return _i(sm[k]);
+      if (j.containsKey(k) && j[k] != null) return _i(j[k]);
+      return null;
+    }
+
+    final rawList = j['salesmen'] ??
+        j['salesman_list'] ??
+        j['team'] ??
+        j['team_members'] ??
+        j['members'] ??
+        j['items'] ??
+        j['list'] ??
+        j['rows'] ??
+        j['records'];
+    final items = _list(rawList).map(SalesmanItem.fromJson).toList();
+    final activeCount = opt('active') ??
+        opt('active_salesmen') ??
+        (items.isNotEmpty
+            ? items
+                .where((e) => e.status.toLowerCase() != 'inactive')
+                .length
+            : null);
+    final inactiveCount = opt('inactive') ??
+        opt('inactive_salesmen') ??
+        (items.isNotEmpty
+            ? items
+                .where((e) => e.status.toLowerCase() == 'inactive')
+                .length
+            : null);
+    final pag = PagerInfo.fromJson(j['pagination'] ?? j['meta']);
+    final total = _i(sm['total'] ?? j['total'] ?? pag.total);
     return SalesmanPage(
-      total: _i(sm['total']),
-      teamTotal: opt('all_total'),
-      active: opt('active'),
-      inactive: opt('inactive'),
-      items: _list(j['salesmen']).map(SalesmanItem.fromJson).toList(),
-      page: PagerInfo.fromJson(j['pagination']),
+      total: total > 0 ? total : items.length,
+      teamTotal: opt('all_total') ??
+          opt('total_salesmen') ??
+          opt('team_total') ??
+          (items.isNotEmpty ? items.length : null),
+      active: activeCount,
+      inactive: inactiveCount,
+      items: items,
+      page: pag,
     );
   }
 }
@@ -708,6 +783,7 @@ class BroadcastItem {
   final int id;
   final String targetMode;
   final String targetCategories;
+  final String targetRetailerIds;
   final int recipientCount;
   final String title;
   final String body;
@@ -724,6 +800,7 @@ class BroadcastItem {
     required this.id,
     this.targetMode = 'category',
     this.targetCategories = '',
+    this.targetRetailerIds = '',
     this.recipientCount = 0,
     this.title = '',
     this.body = '',
@@ -737,40 +814,84 @@ class BroadcastItem {
     this.createdAt = '',
   });
 
-  factory BroadcastItem.fromJson(Map<String, dynamic> j) => BroadcastItem(
-        id: _i(j['id']),
-        targetMode: _s(j['target_mode']),
-        targetCategories: _s(j['target_categories']),
-        recipientCount: _i(j['recipient_count']),
-        title: _s(j['title']),
-        body: _s(j['body']).isNotEmpty ? _s(j['body']) : _s(j['message']),
-        url: _s(j['url']),
-        photoUrl: _s(j['photo_url']),
-        videoUrl: _s(j['video_url']),
-        latitude: j['latitude'] == null ? null : _d(j['latitude']),
-        longitude: j['longitude'] == null ? null : _d(j['longitude']),
-        locationAddress: _s(j['location_address']),
-        locationUrl: _s(j['location_url']),
-        createdAt: _s(j['created_at']),
-      );
+  static String _joinListOrString(dynamic v) {
+    if (v is List) {
+      return v.map(_s).where((e) => e.isNotEmpty).join(',');
+    }
+    return _s(v);
+  }
+
+  factory BroadcastItem.fromJson(Map<String, dynamic> j) {
+    final cats = _joinListOrString(j['target_categories']).isNotEmpty
+        ? _joinListOrString(j['target_categories'])
+        : _joinListOrString(j['categories']);
+    final rets = _joinListOrString(j['target_retailer_ids']).isNotEmpty
+        ? _joinListOrString(j['target_retailer_ids'])
+        : (_joinListOrString(j['retailer_ids']).isNotEmpty
+            ? _joinListOrString(j['retailer_ids'])
+            : _s(j['retailer_id']));
+    var mode = _s(j['target_mode']).toLowerCase();
+    if (mode != 'category' && mode != 'individual') {
+      if (rets.isNotEmpty && cats.isEmpty) {
+        mode = 'individual';
+      } else {
+        mode = 'category';
+      }
+    }
+    return BroadcastItem(
+      id: _i(j['id']),
+      targetMode: mode,
+      targetCategories: cats,
+      targetRetailerIds: rets,
+      recipientCount: _i(j['recipient_count']),
+      title: _s(j['title']),
+      body: _s(j['body']).isNotEmpty ? _s(j['body']) : _s(j['message']),
+      url: _s(j['url']),
+      photoUrl: _s(j['photo_url']),
+      videoUrl: _s(j['video_url']),
+      latitude: j['latitude'] == null ? null : _d(j['latitude']),
+      longitude: j['longitude'] == null ? null : _d(j['longitude']),
+      locationAddress: _s(j['location_address']),
+      locationUrl: _s(j['location_url']),
+      createdAt: _s(j['created_at']),
+    );
+  }
+
+  bool get isCategory => targetMode.toLowerCase() == 'category';
+  bool get isIndividual => targetMode.toLowerCase() == 'individual';
 }
 
 class BroadcastOverview {
   final Map<String, int> categoryCounts;
   final List<BroadcastItem> items;
+  final int page;
+  final int totalPages;
+  final int total;
 
   const BroadcastOverview({
     this.categoryCounts = const {},
     this.items = const [],
+    this.page = 1,
+    this.totalPages = 1,
+    this.total = 0,
   });
 
   factory BroadcastOverview.fromJson(Map<String, dynamic> j) {
     final counts = <String, int>{};
     final rawCounts = _m(j['category_counts']);
     rawCounts.forEach((k, v) => counts[k] = _i(v));
+    final items = _list(j['broadcasts']).map(BroadcastItem.fromJson).toList();
+    final pg = _m(j['pagination']);
+    final page = _i(pg['page'] ?? pg['current_page']);
+    final totalPages = _i(pg['total_pages']);
+    final parsedTotal =
+        _i(pg['total'] ?? pg['total_items'] ?? pg['total_records']);
     return BroadcastOverview(
       categoryCounts: counts,
-      items: _list(j['broadcasts']).map(BroadcastItem.fromJson).toList(),
+      items: items,
+      page: page < 1 ? 1 : page,
+      totalPages: totalPages < 1 ? 1 : totalPages,
+      total: parsedTotal == 0 && items.isNotEmpty ? items.length : parsedTotal,
     );
   }
 }

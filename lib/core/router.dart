@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/distributor/distributor_shell.dart';
 import '../screens/generic_home_screen.dart';
 import '../screens/main_shell.dart';
+import '../screens/manufacturer/manufacturer_shell.dart';
 import '../screens/login_screen.dart';
 import '../screens/role_selection_screen.dart';
 import '../screens/salesman/salesman_shell.dart';
@@ -81,6 +82,7 @@ Widget screenFor(Session s) {
       if (isLeader) return SalesmanLeaderShell(session: s);
       if (type == 'salesman') return SalesmanShell(session: s);
       if (type == 'distributor') return DistributorShell(session: s);
+      if (type == 'manufacturer') return ManufacturerShell(session: s);
       return GenericHomeScreen(session: s);
   }
 }

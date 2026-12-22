@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../core/api_client.dart';
+import 'manufacturer_admin_models.dart';
 import 'manufacturer_models.dart';
+import 'manufacturer_report_models.dart';
+import 'manufacturer_returns_models.dart';
 
 /// API service for the Manufacturer Panel.
 class ManufacturerService {
@@ -15,11 +20,251 @@ class ManufacturerService {
   static const String dispatchOrdersRoute = 'v1/manufacturer/dispatch-orders';
   static const String networkRoute = 'v1/manufacturer/network';
   static const String returnsRoute = 'v1/manufacturer/returns';
+  static const String reportsRoute = 'v1/manufacturer/reports';
+  static const String approvedReturnsRoute =
+      'v1/manufacturer/approved-returns';
   static const String stockTransferRoute = 'v1/manufacturer/stock-transfer';
   static const String stockTransfersRoute = stockTransferRoute;
+  static const String stockTransferHistoryRoute =
+      'v1/manufacturer/stock-transfer-history';
+  static const String supportTicketsRoute = 'v1/manufacturer/support-tickets';
+  static const String adminRetailersRoute = 'v1/manufacturer/admin-retailers';
+  static const String adminSalesmenRoute = 'v1/manufacturer/admin-salesmen';
+  static const String adminDistributorsRoute =
+      'v1/manufacturer/admin-distributors';
   static const String notificationsRoute = 'v1/retailer/notifications';
 
   static final ApiClient _api = ApiClient.instance;
+
+  static Future<ManufacturerTransferHistoryPage> getStockTransferHistory({
+    int page = 1,
+    int limit = 12,
+    String search = '',
+    String status = '',
+  }) async {
+    final response = await _api.get(
+      stockTransferHistoryRoute,
+      query: {
+        'page': page,
+        'limit': limit,
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        if (status.trim().isNotEmpty) 'status': status.trim(),
+      },
+    );
+    return ManufacturerTransferHistoryPage.fromResponse(
+      response,
+      fallbackPage: page,
+      fallbackLimit: limit,
+    );
+  }
+
+  static Future<ManufacturerTransferRecord?> getStockTransferDetail(
+    int transferId,
+  ) async {
+    final response = await _api.get(
+      stockTransferHistoryRoute,
+      query: {'transfer_id': transferId, 'id': transferId},
+    );
+    final rawData = response['data'];
+    if (rawData is Map) {
+      final map = Map<String, dynamic>.from(rawData);
+      final nested = map['transfer'] ?? map['detail'] ?? map['record'];
+      if (nested is Map) {
+        return ManufacturerTransferRecord.fromJson(
+          Map<String, dynamic>.from(nested),
+        );
+      }
+      if (map.containsKey('items') ||
+          map.containsKey('products') ||
+          map.containsKey('transfer_number') ||
+          map.containsKey('transfer_no')) {
+        return ManufacturerTransferRecord.fromJson(map);
+      }
+    }
+    final page = ManufacturerTransferHistoryPage.fromResponse(response);
+    return page.items
+        .where((e) => e.id == transferId)
+        .firstOrNull;
+  }
+
+  static Future<ManufacturerSupportTicketsPage> getSupportTickets({
+    int page = 1,
+    int limit = 20,
+    String search = '',
+    String status = '',
+  }) async {
+    final response = await _api.get(
+      supportTicketsRoute,
+      query: {
+        'page': page,
+        'limit': limit,
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        if (status.trim().isNotEmpty) 'status': status.trim(),
+      },
+    );
+    return ManufacturerSupportTicketsPage.fromResponse(
+      response,
+      fallbackPage: page,
+      fallbackLimit: limit,
+    );
+  }
+
+  static Future<ManufacturerSupportTicket?> getSupportTicketDetail(
+    int ticketId,
+  ) async {
+    final response = await _api.get(
+      supportTicketsRoute,
+      query: {'ticket_id': ticketId, 'id': ticketId},
+    );
+    final rawData = response['data'];
+    if (rawData is Map) {
+      final map = Map<String, dynamic>.from(rawData);
+      final nested = map['ticket'] ?? map['detail'];
+      if (nested is Map) {
+        return ManufacturerSupportTicket.fromJson(
+          Map<String, dynamic>.from(nested),
+        );
+      }
+      if (map.containsKey('ticket_number') || map.containsKey('subject')) {
+        return ManufacturerSupportTicket.fromJson(map);
+      }
+    }
+    return null;
+  }
+
+  static Future<String> updateSupportTicketStatus({
+    required int ticketId,
+    required String status,
+    String solutionComment = '',
+  }) async {
+    final response = await _api.post(
+      supportTicketsRoute,
+      body: {
+        'action': 'update_status',
+        'ticket_id': ticketId,
+        'status': status,
+        if (solutionComment.trim().isNotEmpty)
+          'solution_comment': solutionComment.trim(),
+      },
+    );
+    return '${response['message'] ?? 'Ticket updated successfully.'}';
+  }
+
+  static Future<ManufacturerDirectoryPage> getAdminDirectory(
+    ManufacturerDirectoryType type, {
+    int page = 1,
+    int limit = 20,
+    String search = '',
+    String status = '',
+    String category = '',
+  }) async {
+    final response = await _api.get(
+      type.route,
+      query: {
+        'page': page,
+        'limit': limit,
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        if (status.trim().isNotEmpty) 'status': status.trim(),
+        if (category.trim().isNotEmpty) 'category': category.trim(),
+      },
+    );
+    return ManufacturerDirectoryPage.fromResponse(
+      response,
+      type,
+      fallbackPage: page,
+      fallbackLimit: limit,
+    );
+  }
+
+  static Future<ManufacturerDirectoryItem?> getAdminDirectoryDetail(
+    ManufacturerDirectoryType type,
+    int id,
+  ) async {
+    final response = await _api.get(
+      type.route,
+      query: {type.idParam: id, 'id': id},
+    );
+    final rawData = response['data'];
+    if (rawData is Map) {
+      final map = Map<String, dynamic>.from(rawData);
+      final nested = map[type.singular.toLowerCase()] ??
+          map['account'] ??
+          map['user'] ??
+          map['detail'];
+      if (nested is Map) {
+        return ManufacturerDirectoryItem.fromJson(
+          Map<String, dynamic>.from(nested),
+        );
+      }
+      if (map.containsKey('name') || map.containsKey('shop_name')) {
+        return ManufacturerDirectoryItem.fromJson(map);
+      }
+    }
+    return null;
+  }
+
+  static Future<String> createAdminDirectoryItem(
+    ManufacturerDirectoryType type,
+    Map<String, dynamic> fields,
+  ) async {
+    final response = await _api.post(
+      type.route,
+      body: {
+        'action': 'create',
+        ...fields,
+      },
+    );
+    final msg = '${response['message'] ?? ''}'.trim();
+    return msg.isNotEmpty ? msg : '${type.singular} added successfully.';
+  }
+
+  static Future<String> updateAdminDirectoryItem(
+    ManufacturerDirectoryType type,
+    int id,
+    Map<String, dynamic> fields,
+  ) async {
+    final response = await _api.post(
+      type.route,
+      body: {
+        'action': 'update',
+        type.idParam: id,
+        'id': id,
+        ...fields,
+      },
+    );
+    final msg = '${response['message'] ?? ''}'.trim();
+    return msg.isNotEmpty ? msg : '${type.singular} updated successfully.';
+  }
+
+  static Future<String> deleteAdminDirectoryItem(
+    ManufacturerDirectoryType type,
+    int id,
+  ) async {
+    final response = await _api.post(
+      type.route,
+      body: {
+        'action': 'delete',
+        type.idParam: id,
+        'id': id,
+      },
+    );
+    final msg = '${response['message'] ?? ''}'.trim();
+    return msg.isNotEmpty ? msg : '${type.singular} deleted successfully.';
+  }
+
+  static Future<ManufacturerReportData> getReports({
+    int period = 3,
+    int limit = 10,
+  }) async {
+    final response = await _api.get(
+      reportsRoute,
+      query: {'period': period, 'limit': limit},
+    );
+    if (response['data'] is Map || response.containsKey('summary')) {
+      return ManufacturerReportData.fromResponse(response);
+    }
+    throw ApiException('Unexpected server response.');
+  }
 
   static bool isFallbackServerError(ApiException e) {
     final code = e.statusCode;
@@ -369,6 +614,29 @@ class ManufacturerService {
       if (!isFallbackServerError(e)) rethrow;
       return ManufacturerInventoryPage(inventoryType: normalizedType);
     }
+  }
+
+  static Future<List<ManufacturerInventoryItem>> getBrandInventoryItems(
+    String brand,
+  ) async {
+    final items = <ManufacturerInventoryItem>[];
+    var page = 1;
+    var hasMore = true;
+    while (hasMore) {
+      if (page > 100) {
+        throw ApiException('Could not load all products for this brand.');
+      }
+      final result = await getInventoryPage(
+        inventoryType: 'manufacturer',
+        page: page,
+        limit: 100,
+        brand: brand,
+      );
+      items.addAll(result.items);
+      hasMore = result.hasMore;
+      page++;
+    }
+    return items;
   }
 
   /// Paginated manufacturer inventory (legacy tuple helper).
@@ -888,4 +1156,267 @@ class ManufacturerService {
       return const [];
     }
   }
+
+  static Future<List<ManufacturerApprovedReturn>> getApprovedReturns() async {
+    return getManufacturerReturns(approved: true);
+  }
+
+  static Future<List<ManufacturerApprovedReturn>> getInProgressReturns() =>
+      getManufacturerReturns(approved: false);
+
+  static String _friendlyReturnsError(ApiException e, {required String route}) {
+    final msg = e.message.toLowerCase();
+    if (e.statusCode == 404 ||
+        msg.contains('v1/distributor/catalog') ||
+        msg.contains('endpoint not found')) {
+      return 'Returns API ($route) is not deployed on the server yet (404).';
+    }
+    return e.message;
+  }
+
+  static Future<List<ManufacturerApprovedReturn>> getManufacturerReturns({
+    required bool approved,
+  }) async {
+    final route = approved ? approvedReturnsRoute : returnsRoute;
+    final Map<String, dynamic> response;
+    try {
+      response = await _api.get(route);
+    } on ApiException catch (e) {
+      throw ApiException(
+        _friendlyReturnsError(e, route: route),
+        statusCode: e.statusCode,
+        errors: e.errors,
+      );
+    }
+    final rawData = response['data'];
+    final rawList = rawData is List
+        ? rawData
+        : rawData is Map
+            ? (rawData['returns'] ??
+                rawData['approved_returns'] ??
+                rawData['in_progress_returns'] ??
+                rawData['in_progress'] ??
+                rawData['items'] ??
+                rawData['records'] ??
+                rawData['rows'])
+            : (response['returns'] ??
+                response['approved_returns'] ??
+                response['items'] ??
+                response['records']);
+    if (rawList is! List) {
+      throw ApiException('Unexpected manufacturer returns response.');
+    }
+    return rawList
+        .whereType<Map>()
+        .map((item) => ManufacturerApprovedReturn.fromJson(
+              Map<String, dynamic>.from(item),
+            ))
+        .toList();
+  }
+
+  static Future<ManufacturerApprovedReturn> getApprovedReturnDetail(
+    int returnId,
+  ) async {
+    final Map<String, dynamic> response;
+    try {
+      response = await _api.get(
+        approvedReturnsRoute,
+        query: {'action': 'detail', 'return_id': returnId},
+      );
+    } on ApiException catch (e) {
+      throw ApiException(
+        _friendlyReturnsError(e, route: '$approvedReturnsRoute&action=detail'),
+        statusCode: e.statusCode,
+        errors: e.errors,
+      );
+    }
+    final rawData = response['data'];
+    final detail = rawData is Map
+        ? Map<String, dynamic>.from(
+            rawData['return'] is Map
+                ? rawData['return']
+                : rawData['return_details'] is Map
+                    ? rawData['return_details']
+                    : rawData['detail'] is Map
+                        ? rawData['detail']
+                        : rawData,
+          )
+        : Map<String, dynamic>.from(response);
+    return ManufacturerApprovedReturn.fromJson(detail);
+  }
+
+  static Future<List<int>> getApprovedReturnFile(
+    int returnId, {
+    required String action,
+  }) =>
+      _api.getBytes(
+        approvedReturnsRoute,
+        query: {'action': action, 'return_id': returnId},
+      );
+
+  /// Fetches `action=photo` or `action=invoice_file` and detects whether the
+  /// server replied with a JSON error, a JSON URL payload, an image, a PDF, or
+  /// an HTML document.
+  static Future<ManufacturerReturnDocument> getApprovedReturnDocument(
+    int returnId, {
+    required String action,
+  }) async {
+    final ({List<int> bytes, String contentType}) meta;
+    try {
+      meta = await _api.getBytesWithMeta(
+        approvedReturnsRoute,
+        query: {'action': action, 'return_id': returnId},
+      );
+    } on ApiException catch (e) {
+      throw ApiException(
+        _friendlyReturnsError(e, route: '$approvedReturnsRoute&action=$action'),
+        statusCode: e.statusCode,
+        errors: e.errors,
+      );
+    }
+    return classifyReturnDocument(
+      meta.bytes,
+      contentType: meta.contentType,
+      action: action,
+    );
+  }
+
+  /// Classifies raw bytes returned by the approved-returns file endpoints.
+  static ManufacturerReturnDocument classifyReturnDocument(
+    List<int> bytes, {
+    String contentType = '',
+    String action = '',
+  }) {
+    final ct = contentType.toLowerCase();
+    final isLikelyJson = ct.contains('application/json') ||
+        ct.contains('text/json') ||
+        _startsWithJsonObject(bytes);
+    if (isLikelyJson) {
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(bytes));
+      } catch (_) {}
+      if (decoded is Map) {
+        final map = Map<String, dynamic>.from(decoded);
+        if (map['success'] == false) {
+          throw ApiException(
+            '${map['message'] ?? 'The requested document is unavailable.'}',
+          );
+        }
+        final data = map['data'] is Map
+            ? Map<String, dynamic>.from(map['data'] as Map)
+            : map;
+        final url = _extractDocumentUrl(data) ?? _extractDocumentUrl(map);
+        if (url != null) {
+          return ManufacturerReturnDocument(
+            url: url,
+            mimeType: action == 'photo' ? 'image/*' : _mimeFromUrl(url),
+            fileExtension: _extFromUrl(url),
+          );
+        }
+        throw ApiException(
+          '${map['message'] ?? 'No file returned for this request.'}',
+        );
+      }
+    }
+
+    final magic = _sniffMime(bytes);
+    final resolvedMime = magic ??
+        (ct.isNotEmpty
+            ? ct.split(';').first.trim()
+            : (action == 'photo' ? 'image/jpeg' : 'application/pdf'));
+    return ManufacturerReturnDocument(
+      bytes: bytes,
+      mimeType: resolvedMime,
+      fileExtension: _extFromMime(resolvedMime),
+    );
+  }
+
+  static bool _startsWithJsonObject(List<int> bytes) {
+    for (final b in bytes) {
+      if (b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D) continue;
+      return b == 0x7B; // '{'
+    }
+    return false;
+  }
+
+  static String? _extractDocumentUrl(Map<String, dynamic> map) {
+    for (final key in const [
+      'photo_url',
+      'image_url',
+      'invoice_url',
+      'invoice_file_url',
+      'document_url',
+      'file_url',
+      'stn_url',
+      'url',
+    ]) {
+      final raw = (map[key] ?? '').toString().trim();
+      if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    }
+    return null;
+  }
+
+  static String? _sniffMime(List<int> b) {
+    if (b.length >= 4 &&
+        b[0] == 0x25 &&
+        b[1] == 0x50 &&
+        b[2] == 0x44 &&
+        b[3] == 0x46) {
+      return 'application/pdf';
+    }
+    if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    if (b.length >= 4 &&
+        b[0] == 0x89 &&
+        b[1] == 0x50 &&
+        b[2] == 0x4E &&
+        b[3] == 0x47) {
+      return 'image/png';
+    }
+    if (b.length >= 3 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46) {
+      return 'image/gif';
+    }
+    if (b.length >= 12 &&
+        b[0] == 0x52 &&
+        b[1] == 0x49 &&
+        b[2] == 0x46 &&
+        b[3] == 0x46 &&
+        b[8] == 0x57 &&
+        b[9] == 0x45 &&
+        b[10] == 0x42 &&
+        b[11] == 0x50) {
+      return 'image/webp';
+    }
+    final prefixLen = b.length < 32 ? b.length : 32;
+    final prefix = utf8.decode(b.sublist(0, prefixLen), allowMalformed: true)
+        .trimLeft()
+        .toLowerCase();
+    if (prefix.startsWith('<!doctype html') || prefix.startsWith('<html')) {
+      return 'text/html';
+    }
+    return null;
+  }
+
+  static String _extFromMime(String mime) => switch (mime) {
+        'application/pdf' => 'pdf',
+        'image/jpeg' || 'image/jpg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif',
+        'text/html' => 'html',
+        _ => 'bin',
+      };
+
+  static String _mimeFromUrl(String url) {
+    final low = url.toLowerCase();
+    if (low.contains('.pdf')) return 'application/pdf';
+    if (low.contains('.png')) return 'image/png';
+    if (low.contains('.webp')) return 'image/webp';
+    if (low.contains('.jpg') || low.contains('.jpeg')) return 'image/jpeg';
+    return 'text/html';
+  }
+
+  static String _extFromUrl(String url) => _extFromMime(_mimeFromUrl(url));
 }

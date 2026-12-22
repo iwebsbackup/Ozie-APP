@@ -12,6 +12,7 @@ import '../orderbox_screen.dart';
 import '../schemes_screen.dart';
 import 'manufacturer_home_tab.dart';
 import 'manufacturer_models.dart';
+import 'manufacturer_reports_tab.dart';
 import 'manufacturer_screens.dart';
 import 'manufacturer_service.dart';
 
@@ -130,6 +131,7 @@ class _ManufacturerShellState extends State<ManufacturerShell> {
       ManufacturerReportsTab(
         dashboard: _dashboard,
         onRefresh: () => _homeKey.currentState?.refreshSilent(),
+        isActive: _index == 1,
       ),
       const SizedBox.shrink(),
       _schemesReady || _index == 3

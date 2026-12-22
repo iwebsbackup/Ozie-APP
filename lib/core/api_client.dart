@@ -23,6 +23,7 @@ class ApiClient {
   static final ApiClient instance = ApiClient._();
 
   static const String _tokenKey = 'ozie_token';
+  static const String _sessionKey = 'ozie_session';
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String? _token;
 
@@ -72,6 +73,27 @@ class ApiClient {
   Future<void> clearToken() async {
     _token = null;
     await _storage.delete(key: _tokenKey);
+    try {
+      await _storage.delete(key: _sessionKey);
+    } catch (_) {}
+  }
+
+  Future<void> saveSession(Map<String, dynamic> data) async {
+    try {
+      await _storage.write(key: _sessionKey, value: jsonEncode(data));
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> loadSession() async {
+    try {
+      final raw = await _storage
+          .read(key: _sessionKey)
+          .timeout(const Duration(seconds: 4));
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
   }
 
   /// Appends filters as `&k=v` so they do not wipe `?route=` on the base URL.
@@ -102,6 +124,71 @@ class ApiClient {
         receiveTimeout: receiveTimeout,
         triggerOnUnauthorized: triggerOnUnauthorized,
       );
+
+  Future<({List<int> bytes, String contentType})> getBytesWithMeta(
+    String path, {
+    Map<String, dynamic>? query,
+    Duration? receiveTimeout,
+    bool triggerOnUnauthorized = true,
+  }) async {
+    try {
+      final res = await _dio.request<List<int>>(
+        _withQuery(path, query),
+        options: Options(
+          method: 'GET',
+          responseType: ResponseType.bytes,
+          receiveTimeout: receiveTimeout,
+          headers: hasToken ? {'Authorization': 'Bearer $_token'} : null,
+        ),
+      );
+      final bytes = res.data;
+      if (bytes == null || bytes.isEmpty) {
+        throw ApiException('The requested document is empty.');
+      }
+      final contentType = (res.headers.value('content-type') ?? '').trim();
+      return (bytes: bytes, contentType: contentType);
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      final data = e.response?.data;
+      dynamic decoded = data;
+      if (data is List<int>) {
+        try {
+          decoded = jsonDecode(utf8.decode(data));
+        } catch (_) {}
+      }
+      if (code == 401 && hasToken) {
+        await clearToken();
+        if (triggerOnUnauthorized) onUnauthorized?.call();
+      }
+      final serverMsg = _serverMessage(decoded);
+      if (serverMsg != null) {
+        throw ApiException(serverMsg, statusCode: code);
+      }
+      if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.sendTimeout ||
+          e.type == DioExceptionType.connectionError) {
+        throw ApiException('Network error. Check your internet connection.');
+      }
+      throw ApiException(
+        'Could not download the requested document${code != null ? ' ($code)' : ''}.',
+        statusCode: code,
+      );
+    }
+  }
+
+  Future<List<int>> getBytes(
+    String path, {
+    Map<String, dynamic>? query,
+    Duration? receiveTimeout,
+    bool triggerOnUnauthorized = true,
+  }) async =>
+      (await getBytesWithMeta(
+        path,
+        query: query,
+        receiveTimeout: receiveTimeout,
+        triggerOnUnauthorized: triggerOnUnauthorized,
+      ))
+          .bytes;
 
   Future<Map<String, dynamic>> post(
     String path, {

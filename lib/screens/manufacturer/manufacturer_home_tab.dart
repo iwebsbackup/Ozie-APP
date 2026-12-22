@@ -6,7 +6,9 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../../widgets/app_widgets.dart';
 import '../distributor/distributor_widgets.dart' show ErrorView;
+import 'manufacturer_admin_screens.dart';
 import 'manufacturer_models.dart';
+import 'manufacturer_returns_screen.dart';
 import 'manufacturer_screens.dart';
 import 'manufacturer_service.dart';
 
@@ -105,6 +107,12 @@ class ManufacturerHomeTabState extends State<ManufacturerHomeTab> {
 
   void _push(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  Future<void> _openBrandOverview(ManufacturerBrandSummary brand) =>
+      showDialog<void>(
+        context: context,
+        builder: (_) => _ManufacturerBrandOverviewDialog(brand: brand),
+      );
 
   static String _greetingPrefix() {
     final h = DateTime.now().hour;
@@ -223,26 +231,14 @@ class ManufacturerHomeTabState extends State<ManufacturerHomeTab> {
         icon: Icons.assignment_return_outlined,
         color: const Color(0xFFEF4444),
         bgColor: const Color(0xFFFEF2F2),
-        onTap: () => _push(
-          const ManufacturerRecordsScreen(
-            title: 'Returns',
-            route: ManufacturerService.returnsRoute,
-            emptyText: 'No manufacturer return requests found.',
-          ),
-        ),
+        onTap: () => _push(const ManufacturerApprovedReturnsScreen()),
       ),
       _QuickActionItem(
         label: 'Stock Transfers',
         icon: Icons.swap_horiz_rounded,
         color: const Color(0xFF7C3AED),
         bgColor: const Color(0xFFF5F3FF),
-        onTap: () => _push(
-          const ManufacturerRecordsScreen(
-            title: 'Stock Transfers',
-            route: ManufacturerService.stockTransfersRoute,
-            emptyText: 'No stock transfers recorded.',
-          ),
-        ),
+        onTap: () => _push(const ManufacturerStockTransferHistoryScreen()),
       ),
     ];
 
@@ -723,9 +719,7 @@ class ManufacturerHomeTabState extends State<ManufacturerHomeTab> {
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(16),
-                      onTap: () => _push(
-                        ManufacturerInventoryScreen(initialBrand: b.name),
-                      ),
+                      onTap: () => _openBrandOverview(b),
                       child: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -963,3 +957,434 @@ class _OverviewKpiCard {
     required this.subtitle,
   });
 }
+
+class _ManufacturerBrandOverviewDialog extends StatefulWidget {
+  final ManufacturerBrandSummary brand;
+
+  const _ManufacturerBrandOverviewDialog({required this.brand});
+
+  @override
+  State<_ManufacturerBrandOverviewDialog> createState() =>
+      _ManufacturerBrandOverviewDialogState();
+}
+
+class _ManufacturerBrandOverviewDialogState
+    extends State<_ManufacturerBrandOverviewDialog> {
+  List<ManufacturerInventoryItem> _products = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProducts();
+  }
+
+  Future<void> _loadProducts() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final products = await ManufacturerService.getBrandInventoryItems(
+        widget.brand.name,
+      );
+      if (!mounted) return;
+      setState(() {
+        _products = products;
+        _loading = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _loading = false;
+      });
+    }
+  }
+
+  List<({String name, int units, double value})> get _categories {
+    final grouped = <String, List<ManufacturerInventoryItem>>{};
+    for (final product in _products) {
+      final category = product.categoryName.trim().isEmpty
+          ? 'Uncategorized'
+          : product.categoryName.trim();
+      grouped.putIfAbsent(category, () => []).add(product);
+    }
+    return grouped.entries
+        .map(
+          (entry) => (
+            name: entry.key,
+            units: entry.value.fold<int>(0, (sum, p) => sum + p.stock),
+            value: entry.value.fold<double>(0, (sum, p) => sum + p.stockValue),
+          ),
+        )
+        .toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+  }
+
+  double get _manufacturerValue => widget.brand.inventoryValue > 0
+      ? widget.brand.inventoryValue
+      : _products.fold<double>(0, (sum, p) => sum + p.stockValue);
+
+  int get _manufacturerUnits => widget.brand.stockUnits > 0
+      ? widget.brand.stockUnits
+      : _products.fold<int>(0, (sum, p) => sum + p.stock);
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final width = size.width > 600 ? 540.0 : size.width - 40;
+    final height = size.height > 800 ? 720.0 : size.height - 56;
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${widget.brand.name} Overview',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _brandStockMetric(
+                            title: 'DISTRIBUTOR INV.',
+                            value: formatInr(
+                              widget.brand.distributorStockValue,
+                              decimals: false,
+                            ),
+                            units: widget.brand.distributorStockUnits,
+                            color: const Color(0xFFEFF6FF),
+                            accent: AppColors.blue,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _brandStockMetric(
+                            title: 'MANUFACTURER INV.',
+                            value: formatInr(_manufacturerValue, decimals: false),
+                            units: _manufacturerUnits,
+                            color: const Color(0xFFFFF7ED),
+                            accent: const Color(0xFFF97316),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.pie_chart_outline_rounded,
+                          size: 17,
+                          color: AppColors.blue,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Category Breakdown',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _categoryBreakdown(),
+                    const SizedBox(height: 16),
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.campaign_outlined,
+                          size: 17,
+                          color: AppColors.blue,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Active Campaigns',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (widget.brand.activeCampaigns.isEmpty)
+                      _emptyCampaigns()
+                    else
+                      for (final campaign in widget.brand.activeCampaigns)
+                        _campaignCard(campaign),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryBreakdown() {
+    if (_loading) {
+      return const SizedBox(
+        height: 100,
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
+    if (_error != null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          children: [
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.dangerText, fontSize: 12),
+            ),
+            TextButton(onPressed: _loadProducts, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+    final categories = _categories;
+    if (categories.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Text(
+          'No category inventory found for this brand.',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+      );
+    }
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 210),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        itemCount: categories.length,
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemBuilder: (_, index) {
+          final category = categories[index];
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        category.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${category.units} Units',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  formatInr(category.value),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.blue,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _emptyCampaigns() => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: const Text(
+          'No active campaigns for this brand.',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+      );
+
+  Widget _campaignCard(ManufacturerBrandCampaign campaign) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    campaign.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.text,
+                    ),
+                  ),
+                ),
+                if (campaign.status.isNotEmpty)
+                  Text(
+                    campaign.status,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.successText,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    campaign.date,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+                if (campaign.amount > 0)
+                  Text(
+                    formatInr(campaign.amount),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.text,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+
+Widget _brandStockMetric({
+  required String title,
+  required String value,
+  required int units,
+  required Color color,
+  required Color accent,
+}) =>
+    Container(
+      constraints: const BoxConstraints(minHeight: 98),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: accent,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '$units Units',
+            style: const TextStyle(fontSize: 10, color: AppColors.muted),
+          ),
+        ],
+      ),
+    );

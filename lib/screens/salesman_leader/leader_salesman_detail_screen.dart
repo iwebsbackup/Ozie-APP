@@ -8,6 +8,7 @@ import '../distributor/distributor_widgets.dart' show StatusPill;
 import '../distributor/manage/manage_models.dart';
 import '../distributor/manage/manage_widgets.dart';
 import 'leader_assign_task_screen.dart';
+import 'leader_report_screen.dart';
 import 'leader_salesman_form_sheet.dart';
 import 'salesman_leader_models.dart';
 import 'salesman_leader_service.dart';
@@ -44,17 +45,24 @@ class _LeaderSalesmanDetailScreenState
   bool _loading = true;
   String? _error;
   bool _modified = false;
+  late String _dateFrom;
+  late String _dateTo;
+
+  static String _fmtDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _dateFrom = _fmtDate(DateTime(now.year, now.month, 1));
+    _dateTo = _fmtDate(DateTime(now.year, now.month + 1, 0));
     if (widget.initialDetail != null) {
       _detail = widget.initialDetail;
       _loading = false;
     } else {
-      if (widget.initialSalesman != null) {
-        _detail = LeaderSalesmanDetail(salesman: widget.initialSalesman!);
-      }
       _load();
     }
   }
@@ -67,8 +75,13 @@ class _LeaderSalesmanDetailScreenState
       });
     }
     try {
-      final res = await (widget.loader ??
-          SalesmanLeaderService.getSalesmanDetails)(widget.salesmanId);
+      final res = widget.loader != null
+          ? await widget.loader!(widget.salesmanId)
+          : await SalesmanLeaderService.getSalesmanDetails(
+              widget.salesmanId,
+              dateFrom: _dateFrom,
+              dateTo: _dateTo,
+            );
       if (!mounted) return;
       setState(() {
         _detail = res;
@@ -79,15 +92,51 @@ class _LeaderSalesmanDetailScreenState
       if (!mounted) return;
       setState(() {
         _loading = false;
+        if (_detail == null && widget.initialSalesman != null) {
+          _detail = LeaderSalesmanDetail(salesman: widget.initialSalesman!);
+        }
         if (_detail == null) _error = e.message;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _loading = false;
+        if (_detail == null && widget.initialSalesman != null) {
+          _detail = LeaderSalesmanDetail(salesman: widget.initialSalesman!);
+        }
         if (_detail == null) _error = 'Could not load salesman details.';
       });
     }
+  }
+
+  Future<void> _pickDate({required bool isFrom}) async {
+    final current =
+        DateTime.tryParse(isFrom ? _dateFrom : _dateTo) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked == null || !mounted) return;
+    final formatted = _fmtDate(picked);
+    setState(() {
+      if (isFrom) {
+        _dateFrom = formatted;
+        final toDate = DateTime.tryParse(_dateTo);
+        if (toDate != null && toDate.isBefore(picked)) {
+          _dateTo = formatted;
+        }
+      } else {
+        _dateTo = formatted;
+        final fromDate = DateTime.tryParse(_dateFrom);
+        if (fromDate != null && picked.isBefore(fromDate)) {
+          _dateFrom = formatted;
+        }
+      }
+      _loading = true;
+    });
+    await _load(silent: true);
   }
 
   Future<void> _call(String mobile) async {
@@ -112,6 +161,19 @@ class _LeaderSalesmanDetailScreenState
       await _load(silent: true);
     }
   }
+
+  bool _hasApiReportData(LeaderSalesmanDetail d) =>
+      d.salesmanId > 0 ||
+      d.profile.id > 0 ||
+      !d.leader.isEmpty ||
+      !d.period.isEmpty ||
+      d.today.date.isNotEmpty ||
+      d.retailers.items.isNotEmpty ||
+      d.distributors.items.isNotEmpty ||
+      d.visits.items.isNotEmpty ||
+      d.visits.summary.isNotEmpty ||
+      d.orders.items.isNotEmpty ||
+      d.retailerForms.items.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -191,19 +253,49 @@ class _LeaderSalesmanDetailScreenState
                         28 + MediaQuery.paddingOf(context).bottom,
                       ),
                       children: [
-                        _profileHeader(s!),
-                        const SizedBox(height: 14),
-                        _metricsGrid(s, d!),
-                        const SizedBox(height: 14),
-                        _infoCard(s, d),
-                        if (d.recentTasks.isNotEmpty) ...[
+                        if (_hasApiReportData(d!)) ...[
+                          if (widget.loader == null) ...[
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ReportDatePickChip(
+                                    label: 'Date From',
+                                    value: _dateFrom,
+                                    onTap: () => _pickDate(isFrom: true),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: ReportDatePickChip(
+                                    label: 'Date To',
+                                    value: _dateTo,
+                                    onTap: () => _pickDate(isFrom: false),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (_loading) ...[
+                            const LinearProgressIndicator(minHeight: 2.5),
+                            const SizedBox(height: 10),
+                          ],
+                          SalesmanApiReportView(detail: d),
+                        ] else ...[
+                          _profileHeader(s!),
                           const SizedBox(height: 14),
-                          _recentTasksCard(d.recentTasks),
+                          _metricsGrid(s, d),
+                          const SizedBox(height: 14),
+                          _infoCard(s, d),
+                          if (d.recentTasks.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            _recentTasksCard(d.recentTasks),
+                          ],
                         ],
                         const SizedBox(height: 16),
                         Row(
                           children: [
-                            if (s.mobile.isNotEmpty) ...[
+                            if (s!.mobile.isNotEmpty) ...[
                               Expanded(
                                 child: OutlinedButton.icon(
                                   onPressed: () => _call(s.mobile),

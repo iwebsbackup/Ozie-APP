@@ -20,6 +20,7 @@ Map<String, dynamic> _invMap(dynamic v) =>
 /// One row of GET v1/retailer/invoices -> data.invoices[].
 class InvoiceListItem {
   final int id;
+  final int retailerId;
   final String invoiceNumber;
   final String customerName;
   final double subtotal;
@@ -30,6 +31,7 @@ class InvoiceListItem {
 
   const InvoiceListItem({
     required this.id,
+    this.retailerId = 0,
     required this.invoiceNumber,
     required this.customerName,
     required this.subtotal,
@@ -39,22 +41,51 @@ class InvoiceListItem {
     this.pdfUrl,
   });
 
-  factory InvoiceListItem.fromJson(Map<String, dynamic> j) => InvoiceListItem(
-        id: _invInt(j['id'] ?? j['invoice_id']),
-        invoiceNumber: (j['invoice_number'] ?? '').toString(),
-        customerName: (j['customer_name'] ??
-                j['shop_name'] ??
-                j['retailer_name'] ??
-                '')
-            .toString(),
-        subtotal: _invDouble(
-          j['subtotal'] ?? j['total_amount'] ?? j['grand_total'] ?? j['total'],
-        ),
-        paymentStatus: (j['payment_status'] ?? '').toString(),
-        paymentMethod: _invStr(j['payment_method']),
-        createdAt: _invStr(j['created_at'] ?? j['invoice_date']),
-        pdfUrl: _invStr(j['pdf_url'] ?? j['invoice_pdf_url']),
-      );
+  factory InvoiceListItem.fromJson(Map<String, dynamic> j) {
+    final retailerMap = _invMap(j['retailer']);
+    final customerMap = _invMap(j['customer']);
+    return InvoiceListItem(
+      id: _invInt(j['id'] ?? j['invoice_id'] ?? j['order_id']),
+      retailerId: _invInt(
+        j['retailer_id'] ??
+            j['user_id'] ??
+            j['customer_id'] ??
+            retailerMap['id'] ??
+            customerMap['id'],
+      ),
+      invoiceNumber: (j['invoice_number'] ??
+              j['invoice_no'] ??
+              j['number'] ??
+              '')
+          .toString(),
+      customerName: (j['customer_name'] ??
+              j['shop_name'] ??
+              j['retailer_name'] ??
+              retailerMap['shop_name'] ??
+              retailerMap['name'] ??
+              customerMap['name'] ??
+              '')
+          .toString(),
+      subtotal: _invDouble(
+        j['subtotal'] ??
+            j['invoice_total'] ??
+            j['total_amount'] ??
+            j['grand_total'] ??
+            j['order_amount'] ??
+            j['total'] ??
+            j['amount'],
+      ),
+      paymentStatus: (j['payment_status'] ?? j['status'] ?? '').toString(),
+      paymentMethod: _invStr(j['payment_method'] ?? j['method']),
+      createdAt: _invStr(
+        j['created_at'] ??
+            j['invoice_date'] ??
+            j['formatted_date'] ??
+            j['date'],
+      ),
+      pdfUrl: _invStr(j['pdf_url'] ?? j['invoice_pdf_url'] ?? j['invoice_pdf']),
+    );
+  }
 }
 
 /// GET v1/retailer/invoices -> data.

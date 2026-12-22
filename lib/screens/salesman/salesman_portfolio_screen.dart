@@ -137,6 +137,10 @@ class _SalesmanPortfolioScreenState extends State<SalesmanPortfolioScreen> {
         showStatus(context, e.message, error: true);
         return;
       }
+      if (SalesmanService.isFallbackServerError(e) && _items.isEmpty) {
+        setState(() => _applyFirstPage(const SalesmanPortfolioPage()));
+        return;
+      }
       setState(() {
         _loading = false;
         _error = e.message;

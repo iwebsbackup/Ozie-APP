@@ -134,6 +134,10 @@ class _SalesmanRetailerInfoScreenState
         showStatus(context, e.message, error: true);
         return;
       }
+      if (SalesmanService.isFallbackServerError(e) && _items.isEmpty) {
+        setState(() => _applyFirstPage(const SalesmanRetailerInfoPage()));
+        return;
+      }
       setState(() {
         _loading = false;
         _error = e.message;

@@ -10,6 +10,7 @@ import '../distributor/distributor_widgets.dart' show StatusPill;
 import '../distributor/salesman_track_map_screen.dart';
 import '../distributor/salesman_tracking_screen.dart'
     show statusColor, statusLabel;
+import '../salesman/salesman_service.dart';
 import 'salesman_leader_service.dart';
 
 /// Live Track screen for Salesman Leader (shows Moving / Stopped / Offline
@@ -72,6 +73,19 @@ class _LeaderLiveTrackScreenState extends State<LeaderLiveTrackScreen> {
       });
     } on ApiException catch (e) {
       if (!mounted) return;
+      if (SalesmanService.isFallbackServerError(e) && _data == null) {
+        setState(() {
+          _data = const SalesmanListResult(
+            salesmen: [],
+            moving: 0,
+            stop: 0,
+            offline: 0,
+          );
+          _error = null;
+          _loading = false;
+        });
+        return;
+      }
       if (!silent || _data == null) {
         setState(() {
           _error = e.message;

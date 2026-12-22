@@ -6,15 +6,15 @@ import '../../core/models.dart';
 import '../../widgets/app_widgets.dart';
 import 'address_card.dart';
 import 'online_toggle.dart';
-import 'salesman_assign_task_screen.dart';
 import 'salesman_daily_visit_section.dart';
 import 'salesman_merged_route_screen.dart';
 import 'salesman_models.dart';
 import 'salesman_retailer_form_section.dart';
+import 'salesman_retailer_overview_section.dart';
 import 'salesman_service.dart';
 
 /// Sections inside the Salesman DSR tab.
-enum DsrSection { dailyVisit, retailerForm, assignedOutlets }
+enum DsrSection { dailyVisit, retailerForm, retailerOverview, assignedOutlets }
 
 /// DSR & Assigned Retailers list with Daily Visit, Retailer Form, Assigned
 /// Outlets tabs, Merge Addresses route, search, and Online/Offline tracking.
@@ -141,6 +141,17 @@ class SalesmanDsrTabState extends State<SalesmanDsrTab> {
     } on ApiException catch (e) {
       if (!mounted) return;
       if (silent && _items.isNotEmpty) return;
+      if (SalesmanService.isFallbackServerError(e)) {
+        setState(() {
+          _items.clear();
+          _page = 1;
+          _total = 0;
+          _hasMore = false;
+          _loading = false;
+          _error = null;
+        });
+        return;
+      }
       setState(() {
         _loading = false;
         _error = e.message;
@@ -269,20 +280,6 @@ class SalesmanDsrTabState extends State<SalesmanDsrTab> {
     }
   }
 
-  Future<void> _openAssignTask() async {
-    final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => SalesmanAssignTaskScreen(
-          session: widget.session,
-          initialRetailers: _items.isNotEmpty ? _items : null,
-        ),
-      ),
-    );
-    if (created == true && mounted) {
-      await _load(silent: true);
-    }
-  }
-
   Future<void> _handleRetailerFormSubmit(Map<String, dynamic> form) async {
     if (!mounted) return;
     await SalesmanService.submitRetailerForm(form);
@@ -325,12 +322,16 @@ class SalesmanDsrTabState extends State<SalesmanDsrTab> {
               assignedShops: _items,
               onLogVisit: _recordVisit,
               onUpdateTaskStatus: _updateTaskStatus,
-              onAssignTask: _openAssignTask,
             )
           else if (activeSection == DsrSection.retailerForm)
             SalesmanRetailerFormSection(
               session: widget.session,
               onSubmitForm: _handleRetailerFormSubmit,
+            )
+          else if (activeSection == DsrSection.retailerOverview)
+            SalesmanRetailerOverviewSection(
+              session: widget.session,
+              visits: _visits,
             )
           else ...[
             _searchBar(),
@@ -455,22 +456,32 @@ class SalesmanDsrTabState extends State<SalesmanDsrTab> {
   }
 
   Widget _dsrTabBar(BuildContext context) {
-    return Row(
-      children: [
-        _DsrTabButton(
-          label: 'Daily Visit',
-          icon: Icons.assignment_outlined,
-          selected: _section == DsrSection.dailyVisit,
-          onTap: () => setState(() => _section = DsrSection.dailyVisit),
-        ),
-        const SizedBox(width: 8),
-        _DsrTabButton(
-          label: 'Retailer Form',
-          icon: Icons.description_outlined,
-          selected: _section == DsrSection.retailerForm,
-          onTap: () => setState(() => _section = DsrSection.retailerForm),
-        ),
-      ],
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _DsrTabButton(
+            label: 'Daily Visit',
+            icon: Icons.assignment_outlined,
+            selected: _section == DsrSection.dailyVisit,
+            onTap: () => setState(() => _section = DsrSection.dailyVisit),
+          ),
+          const SizedBox(width: 8),
+          _DsrTabButton(
+            label: 'Retailer Form',
+            icon: Icons.description_outlined,
+            selected: _section == DsrSection.retailerForm,
+            onTap: () => setState(() => _section = DsrSection.retailerForm),
+          ),
+          const SizedBox(width: 8),
+          _DsrTabButton(
+            label: 'Retailer\nOverview',
+            icon: Icons.bar_chart_rounded,
+            selected: _section == DsrSection.retailerOverview,
+            onTap: () => setState(() => _section = DsrSection.retailerOverview),
+          ),
+        ],
+      ),
     );
   }
 
@@ -637,24 +648,28 @@ class _DsrTabButton extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 16, color: fg),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: context.fit(13),
-                      fontWeight: FontWeight.w600,
-                      color: fg,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: 16, color: fg),
+                    const SizedBox(width: 5),
+                    Text(
+                      label,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: context.fit(12.5),
+                        fontWeight: FontWeight.w600,
+                        height: 1.15,
+                        color: fg,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

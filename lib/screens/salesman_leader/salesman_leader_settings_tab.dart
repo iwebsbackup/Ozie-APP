@@ -198,14 +198,18 @@ class _SalesmanLeaderSettingsTabState extends State<SalesmanLeaderSettingsTab> {
   Widget _profileCard() {
     final p = _profile;
     final u = widget.session.user;
-    final name = (p?.name.isNotEmpty == true)
-        ? p!.name
-        : (u.name.isNotEmpty ? u.name : 'Salesman Leader');
-    final subtitle = (p?.mobile?.isNotEmpty == true)
-        ? p!.mobile!
-        : (u.mobile.isNotEmpty
-            ? u.mobile
-            : (p?.email?.isNotEmpty == true ? p!.email! : u.email));
+    final name = (p?.name?.trim().isNotEmpty == true)
+        ? p!.name!.trim()
+        : (u.name?.trim().isNotEmpty == true
+            ? u.name!.trim()
+            : 'Salesman Leader');
+    final subtitle = (p?.mobile?.trim().isNotEmpty == true)
+        ? p!.mobile!.trim()
+        : ((u.mobile?.trim().isNotEmpty == true)
+            ? u.mobile!.trim()
+            : ((p?.email?.trim().isNotEmpty == true)
+                ? p!.email!.trim()
+                : (u.email ?? '')));
     final verified = p?.isVerified == true;
     const label = 'Salesman Leader';
 
@@ -222,7 +226,7 @@ class _SalesmanLeaderSettingsTabState extends State<SalesmanLeaderSettingsTab> {
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              ProfileAvatar(name: name, size: 54),
+              ProfileAvatar(name: name, photoUrl: p?.photoUrl, radius: 27),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -241,7 +245,7 @@ class _SalesmanLeaderSettingsTabState extends State<SalesmanLeaderSettingsTab> {
                     if (subtitle.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
-                        subtitle2,
+                        subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -341,12 +345,13 @@ class _Section extends StatelessWidget {
             ),
           ),
         ),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.card,
+        Material(
+          color: AppColors.card,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
+            side: const BorderSide(color: AppColors.border),
           ),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
               for (var i = 0; i < children.length; i++) ...[

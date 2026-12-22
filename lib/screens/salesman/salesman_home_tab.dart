@@ -11,13 +11,11 @@ import '../distributor/distributor_widgets.dart' show StatusPill, kAmber;
 import '../invoices_screen.dart';
 import '../schemes_screen.dart';
 import '../support_tickets_screen.dart';
-import 'salesman_assign_task_screen.dart';
 import 'salesman_collections_screen.dart';
 import 'salesman_models.dart';
 import 'salesman_orders_screen.dart';
 import 'salesman_place_order_screen.dart';
 import 'salesman_portfolio_screen.dart';
-import 'salesman_retailer_info_screen.dart';
 import 'salesman_service.dart';
 
 /// Salesman Home Tab powered by `GET v1/salesman/dashboard`:
@@ -32,6 +30,7 @@ class SalesmanHomeTab extends StatefulWidget {
   final VoidCallback? onOpenSchemes;
   final ValueChanged<SalesmanDashboard>? onDashboardLoaded;
   final SalesmanDashboard? initialDashboard;
+  final Future<SalesmanDashboard> Function()? dashboardLoader;
 
   const SalesmanHomeTab({
     super.key,
@@ -40,6 +39,7 @@ class SalesmanHomeTab extends StatefulWidget {
     this.onOpenSchemes,
     this.onDashboardLoaded,
     this.initialDashboard,
+    this.dashboardLoader,
   });
 
   @override
@@ -73,9 +73,10 @@ class SalesmanHomeTabState extends State<SalesmanHomeTab> {
       });
     }
     try {
-      var d = await SalesmanService.getDashboard();
+      final sid = widget.session.user.id > 0 ? widget.session.user.id : null;
+      var d = await (widget.dashboardLoader ??
+          () => SalesmanService.getDashboard(salesmanId: sid))();
       try {
-        final sid = widget.session.user.id > 0 ? widget.session.user.id : null;
         final assigned = await SalesmanService.getAssignedTasks(salesmanId: sid);
         if (assigned.isNotEmpty) {
           final seenIds = d.dailyTasks.map((t) => t.id).toSet();
@@ -108,6 +109,13 @@ class SalesmanHomeTabState extends State<SalesmanHomeTab> {
       widget.onDashboardLoaded?.call(d);
     } on ApiException catch (e) {
       if (!mounted) return;
+      if (SalesmanService.isFallbackServerError(e)) {
+        setState(() {
+          _loading = false;
+          _error = null;
+        });
+        return;
+      }
       setState(() {
         _loading = false;
         if (_dashboard == null) _error = e.message;
@@ -131,17 +139,6 @@ class SalesmanHomeTabState extends State<SalesmanHomeTab> {
 
   void _openCollections() =>
       _push(SalesmanCollectionsScreen(session: widget.session));
-
-  Future<void> _openAssignTask() async {
-    final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => SalesmanAssignTaskScreen(session: widget.session),
-      ),
-    );
-    if (created == true && mounted) {
-      refreshSilent();
-    }
-  }
 
   Future<void> _openPlaceOrder() async {
     final placed = await Navigator.of(context).push<bool>(
@@ -221,8 +218,6 @@ class SalesmanHomeTabState extends State<SalesmanHomeTab> {
           StatusPill(label: '$count', color: AppColors.blue),
           const SizedBox(width: 4),
         ],
-        _HeaderLink(label: '+ Assign', onTap: _openAssignTask),
-        const SizedBox(width: 4),
         _HeaderLink(label: 'Open DSR', onTap: widget.onOpenDsr),
       ],
     );
@@ -303,14 +298,6 @@ class SalesmanHomeTabState extends State<SalesmanHomeTab> {
           onTap: widget.onOpenDsr,
         ),
         _invoicesAction(),
-        _SalesmanAction(
-          title: 'Salesman Details',
-          subtitle: 'Retailer Info',
-          icon: Icons.badge_outlined,
-          color: const Color(0xFF0D9488),
-          onTap: () =>
-              _push(SalesmanRetailerInfoScreen(session: widget.session)),
-        ),
       ];
 
   _SalesmanAction _invoicesAction({
@@ -353,8 +340,13 @@ class SalesmanHomeTabState extends State<SalesmanHomeTab> {
         k == 'voice' ||
         k == 'notifications' ||
         k == 'notification' ||
+        k == 'retailer_info' ||
+        k == 'salesman_details' ||
+        k == 'salesman_info' ||
+        k == 'retailer_details' ||
         t == 'voice order' ||
-        t == 'notifications';
+        t == 'notifications' ||
+        t == 'salesman details';
   }
 
   _SalesmanAction _mapApiAction(SalesmanQuickAction a) {
@@ -443,19 +435,6 @@ class SalesmanHomeTabState extends State<SalesmanHomeTab> {
           title: a.title.isNotEmpty ? a.title : 'Invoices',
           subtitle: a.subtitle.isNotEmpty ? a.subtitle : 'View Invoices',
           badgeCount: a.badgeCount,
-        ),
-      'retailer_info' ||
-      'salesman_details' ||
-      'salesman_info' ||
-      'retailer_details' =>
-        _SalesmanAction(
-          title: a.title.isNotEmpty ? a.title : 'Salesman Details',
-          subtitle: a.subtitle.isNotEmpty ? a.subtitle : 'Retailer Info',
-          icon: Icons.badge_outlined,
-          color: const Color(0xFF0D9488),
-          badgeCount: a.badgeCount,
-          onTap: () =>
-              _push(SalesmanRetailerInfoScreen(session: widget.session)),
         ),
       'support' || 'support_tickets' || 'tickets' => _SalesmanAction(
           title: a.title,

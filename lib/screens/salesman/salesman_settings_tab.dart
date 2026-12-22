@@ -18,7 +18,6 @@ import 'salesman_collections_screen.dart';
 import 'salesman_orders_screen.dart';
 import 'salesman_place_order_screen.dart';
 import 'salesman_portfolio_screen.dart';
-import 'salesman_retailer_info_screen.dart';
 import 'salesman_service.dart';
 
 /// Salesman Settings tab: profile card on top, work & account shortcuts,
@@ -126,11 +125,6 @@ class _SalesmanSettingsTabState extends State<SalesmanSettingsTab> {
               () => _push(SalesmanPortfolioScreen(session: widget.session)),
             ),
             _Tile(
-              Icons.badge_outlined,
-              'Salesman Details',
-              () => _push(SalesmanRetailerInfoScreen(session: widget.session)),
-            ),
-            _Tile(
               Icons.local_offer_outlined,
               'Active Schemes',
               widget.onOpenSchemes,
@@ -191,6 +185,7 @@ class _SalesmanSettingsTabState extends State<SalesmanSettingsTab> {
               () => _push(
                 const NotificationsScreen(
                   route: SalesmanService.notificationsRoute,
+                  fetchNotifications: SalesmanService.getNotifications,
                 ),
               ),
             ),

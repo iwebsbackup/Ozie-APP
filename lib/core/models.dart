@@ -23,6 +23,14 @@ class AppUser {
         userType: j['user_type']?.toString(),
       );
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'email': email,
+        'mobile': mobile,
+        'user_type': userType,
+      };
+
   String get displayName =>
       (name != null && name!.trim().isNotEmpty) ? name!.trim() : (email ?? 'User');
 
@@ -56,6 +64,13 @@ class Session {
         inquirySubmitted: d['inquiry_submitted'] == true,
         retailerFormFilled: (d['retailer_form_filled'] as num?)?.toInt() ?? 0,
       );
+
+  Map<String, dynamic> toJson() => {
+        'user': user.toJson(),
+        'next_screen': nextScreen,
+        'inquiry_submitted': inquirySubmitted,
+        'retailer_form_filled': retailerFormFilled,
+      };
 }
 
 /// Retailer block from GET/POST v1/profile.

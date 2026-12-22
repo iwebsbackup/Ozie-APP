@@ -11,14 +11,15 @@ import '../../widgets/pill_bottom_nav.dart';
 import '../notifications_screen.dart';
 import '../orderbox_screen.dart';
 import '../salesman/salesman_dsr_tab.dart';
+import '../salesman/salesman_service.dart';
 import '../schemes_screen.dart';
-import 'leader_salesmen_screen.dart';
+import 'leader_report_screen.dart';
 import 'salesman_leader_home_tab.dart';
 import 'salesman_leader_models.dart';
 import 'salesman_leader_service.dart';
 import 'salesman_leader_settings_tab.dart';
 
-/// Salesman Leader app shell: Home | Salesman Details | Voice | Schemes | Settings.
+/// Salesman Leader app shell: Home | Report | Voice | Schemes | Settings.
 /// Uses the exact same header (Ozie + AI Assistant + Notifications) and
 /// floating glass pill bottom nav as the Retailer, Distributor & Salesman shells.
 class SalesmanLeaderShell extends StatefulWidget {
@@ -33,13 +34,14 @@ class _SalesmanLeaderShellState extends State<SalesmanLeaderShell>
     with WidgetsBindingObserver {
   int _index = 0;
   int _unreadNotifications = 0;
+  bool _reportReady = false;
   bool _schemesReady = false;
   final _homeKey = GlobalKey<SalesmanLeaderHomeTabState>();
-  final _salesmenKey = GlobalKey<LeaderSalesmenScreenState>();
+  final _reportKey = GlobalKey<LeaderReportScreenState>();
 
   static const _titles = [
     'Home',
-    'Salesman Details',
+    'Report',
     'Voice Order',
     'Schemes',
     'Settings',
@@ -74,7 +76,7 @@ class _SalesmanLeaderShellState extends State<SalesmanLeaderShell>
     if (state == AppLifecycleState.resumed) {
       LocationTracker.resume();
       _homeKey.currentState?.refreshSilent();
-      _salesmenKey.currentState?.refreshSilent();
+      _reportKey.currentState?.refreshSilent();
     }
   }
 
@@ -84,6 +86,7 @@ class _SalesmanLeaderShellState extends State<SalesmanLeaderShell>
       return;
     }
     setState(() {
+      if (i == 1) _reportReady = true;
       if (i == 3) _schemesReady = true;
       _index = i;
     });
@@ -147,6 +150,7 @@ class _SalesmanLeaderShellState extends State<SalesmanLeaderShell>
       MaterialPageRoute<void>(
         builder: (_) => const NotificationsScreen(
           route: SalesmanLeaderService.notificationsRoute,
+          fetchNotifications: SalesmanService.getNotifications,
         ),
       ),
     );
@@ -192,6 +196,7 @@ class _SalesmanLeaderShellState extends State<SalesmanLeaderShell>
 
   @override
   Widget build(BuildContext context) {
+    if (_index == 1) _reportReady = true;
     if (_index == 3) _schemesReady = true;
 
     final pages = <Widget>[
@@ -202,10 +207,12 @@ class _SalesmanLeaderShellState extends State<SalesmanLeaderShell>
         onOpenVoiceOrder: _openVoiceOrder,
         onDashboardLoaded: _onDashboardLoaded,
       ),
-      LeaderSalesmenScreen(
-        key: _salesmenKey,
-        embedded: true,
-      ),
+      _reportReady
+          ? LeaderReportScreen(
+              key: _reportKey,
+              embedded: true,
+            )
+          : const SizedBox.shrink(),
       const SizedBox.shrink(),
       _schemesReady
           ? const SchemesScreen(embedded: true)
@@ -257,13 +264,14 @@ class _SalesmanLeaderShellState extends State<SalesmanLeaderShell>
               ),
             ),
             PillNavItem(
-              label: 'Salesman Details',
+              label: 'Report',
               selected: _index == 1,
               onTap: () => _select(1),
-              icon: (c, s) => Icon(
-                Icons.person_outline_rounded,
+              icon: (c, s) => HugeIcon(
+                icon: HugeIcons.strokeRoundedChart,
                 color: c,
                 size: s,
+                strokeWidth: 1.5,
               ),
             ),
           ],

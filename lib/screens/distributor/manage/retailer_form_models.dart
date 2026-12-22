@@ -85,6 +85,7 @@ class RetailerForm {
   final String salesmanName;
   final String licensePhotoUrl;
   final List<String> shopPhotoUrls;
+  final Map<String, dynamic> raw;
 
   const RetailerForm({
     required this.id,
@@ -129,6 +130,7 @@ class RetailerForm {
     this.salesmanName = '',
     this.licensePhotoUrl = '',
     this.shopPhotoUrls = const [],
+    this.raw = const {},
   });
 
   factory RetailerForm.fromJson(Map<String, dynamic> j) {
@@ -202,6 +204,7 @@ class RetailerForm {
               .where((e) => e.isNotEmpty)
               .toList()
           : const [],
+      raw: Map<String, dynamic>.from(j),
     );
   }
 
@@ -218,12 +221,16 @@ class RetailerFormPage {
   final int total;
   final int page;
   final int totalPages;
+  final int? reviewedCount;
+  final int? pendingCount;
   final List<RetailerForm> forms;
 
   const RetailerFormPage({
     this.total = 0,
     this.page = 1,
     this.totalPages = 1,
+    this.reviewedCount,
+    this.pendingCount,
     this.forms = const [],
   });
 
@@ -245,7 +252,18 @@ class RetailerFormPage {
     final raw = rawList is List ? rawList : const [];
     final page = _fi(pg['page'] ?? pg['current_page']);
     final pages = _fi(pg['total_pages']);
-    final summary = j['summary'] is Map ? j['summary'] as Map : const {};
+    final summary = <String, dynamic>{
+      if (j['counts'] is Map) ...Map<String, dynamic>.from(j['counts'] as Map),
+      if (j['summary'] is Map) ...Map<String, dynamic>.from(j['summary'] as Map),
+    };
+    int? optInt(List<String> keys) {
+      for (final k in keys) {
+        if (summary.containsKey(k) && summary[k] != null) return _fi(summary[k]);
+        if (j.containsKey(k) && j[k] != null) return _fi(j[k]);
+      }
+      return null;
+    }
+
     final forms = raw
         .whereType<Map>()
         .map((e) => RetailerForm.fromJson(Map<String, dynamic>.from(e)))
@@ -262,6 +280,8 @@ class RetailerFormPage {
       total: parsedTotal == 0 && forms.isNotEmpty ? forms.length : parsedTotal,
       page: page < 1 ? 1 : page,
       totalPages: pages < 1 ? 1 : pages,
+      reviewedCount: optInt(['reviewed', 'reviewed_count', 'approved_count']),
+      pendingCount: optInt(['pending', 'pending_count']),
       forms: forms,
     );
   }

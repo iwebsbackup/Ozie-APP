@@ -133,7 +133,7 @@ class RetailerItem {
         dateReg: _s(j['date_reg']),
         totalOrders: _i(j['total_orders']),
         lifetimeOrderValue: _d(j['lifetime_order_value']),
-        hasLoggedIn: _b(j['has_logged_in']),
+        hasLoggedIn: _b(j['has_logged_in'] ?? j['is_active_login']),
       );
 
   String get title => shopName.isNotEmpty ? shopName : name;
@@ -553,7 +553,7 @@ class SalesmanItem {
 
   factory SalesmanItem.fromJson(Map<String, dynamic> j) => SalesmanItem(
         id: _i(j['id'] ?? j['salesman_id']),
-        userId: _i(j['user_id']),
+        userId: _i(j['user_id'] ?? j['salesman_user_id']),
         code: _s(j['salesmanid']).isNotEmpty
             ? _s(j['salesmanid'])
             : (_s(j['salesman_code']).isNotEmpty
@@ -567,9 +567,15 @@ class SalesmanItem {
         email: _s(j['email']),
         mobile: _s(j['mobile']).isNotEmpty
             ? _s(j['mobile'])
-            : (_s(j['phone']).isNotEmpty
-                ? _s(j['phone'])
-                : _s(j['contact_number'])),
+            : (_s(j['mobile_raw']).isNotEmpty
+                ? _s(j['mobile_raw'])
+                : (_s(j['phone']).isNotEmpty
+                    ? _s(j['phone'])
+                    : (_s(j['contact_number']).isNotEmpty
+                        ? _s(j['contact_number'])
+                        : (_s(j['display_mobile']).isNotEmpty
+                            ? _s(j['display_mobile'])
+                            : _s(j['mobile_masked']))))),
         address: _s(j['address']),
         city: _s(j['city']),
         state: _s(j['state']),
@@ -582,7 +588,7 @@ class SalesmanItem {
             : _s(j['beat_route']),
         routeDays: _s(j['route_days']),
         photoUrl: _s(j['photo_url']),
-        hasLoggedIn: _b(j['has_logged_in']),
+        hasLoggedIn: _b(j['has_logged_in'] ?? j['is_active_login']),
         assignedRetailers: _i(j['assigned_retailers'] ??
             j['total_retailers'] ??
             j['retailers_count'] ??

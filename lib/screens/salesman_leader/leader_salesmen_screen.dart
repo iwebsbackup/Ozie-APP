@@ -8,6 +8,7 @@ import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
 import '../distributor/distributor_widgets.dart' show StatusPill;
 import '../distributor/manage/manage_models.dart';
+import '../salesman/salesman_service.dart';
 import 'leader_assign_task_screen.dart';
 import 'leader_salesman_detail_screen.dart';
 import 'leader_salesman_form_sheet.dart';
@@ -91,6 +92,14 @@ class LeaderSalesmenScreenState extends State<LeaderSalesmenScreen> {
       });
     } on ApiException catch (e) {
       if (!mounted) return;
+      if (SalesmanService.isFallbackServerError(e) && _page == null) {
+        setState(() {
+          _page = const SalesmanPage();
+          _error = null;
+          _loading = false;
+        });
+        return;
+      }
       setState(() {
         _error = e.message;
         _loading = false;

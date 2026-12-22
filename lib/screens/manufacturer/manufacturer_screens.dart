@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api_client.dart';
 import '../../core/models.dart';
@@ -16,7 +17,10 @@ import '../invoice_webview_screen.dart';
 import '../notifications_screen.dart';
 import '../orderbox_screen.dart';
 import '../profile_screen.dart';
+import 'manufacturer_admin_models.dart';
+import 'manufacturer_admin_screens.dart';
 import 'manufacturer_models.dart';
+import 'manufacturer_returns_screen.dart';
 import 'manufacturer_service.dart';
 
 const Color _kMfgBlue = AppColors.blue;
@@ -43,12 +47,24 @@ Color _statusBadgeColor(String status) {
 }
 
 /// Opens the order invoice inside [InvoiceWebViewScreen].
-void openManufacturerInvoice(
+Future<void> openManufacturerInvoice(
   BuildContext context,
   ManufacturerDistributorOrder order,
-) {
-  final url = order.invoiceUrl.trim();
-  if (url.isEmpty) return;
+) async {
+  final url = resolveAppDocumentUrl(order.invoiceUrl);
+  final uri = Uri.tryParse(url);
+  if (url.isEmpty || uri == null || !uri.hasScheme) {
+    showStatus(context, 'Invoice link is not available for this order.', error: true);
+    return;
+  }
+  final low = url.toLowerCase();
+  if (low.endsWith('.pdf') || low.contains('.pdf?')) {
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (opened) return;
+    } catch (_) {}
+  }
+  if (!context.mounted) return;
   Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => InvoiceWebViewScreen(
@@ -5723,125 +5739,6 @@ class _ManufacturerRecordsScreenState extends State<ManufacturerRecordsScreen> {
   }
 }
 
-/// Manufacturer Reports tab (stock, brand breakdown, and dispatch/order summary).
-class ManufacturerReportsTab extends StatelessWidget {
-  final ManufacturerDashboardData? dashboard;
-  final VoidCallback onRefresh;
-
-  const ManufacturerReportsTab({
-    super.key,
-    required this.dashboard,
-    required this.onRefresh,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final d = dashboard ?? const ManufacturerDashboardData();
-    final ov = d.businessOverview;
-    final pad = context.pagePad;
-
-    return RefreshIndicator(
-      onRefresh: () async => onRefresh(),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(pad, 12, pad, 24 + kBottomNavSpace),
-        children: [
-          _reportCard(
-            title: 'Inventory & Dispatch Summary',
-            children: [
-              _row('Total Orders', '${ov.totalOrders} (${formatInr(ov.totalOrderValue)})'),
-              _row("Today's Orders", '${ov.todaysOrders} (${formatInr(ov.todaysOrderValue)})'),
-              _row('Ready for Dispatch', '${ov.readyForDispatch}'),
-              _row('Dispatched Orders', '${ov.dispatchedOrders}'),
-              _row('Received Orders', '${ov.receivedOrders}'),
-              _row('Manufacturer Stock', '${ov.manufacturerStockUnits} units'),
-              _row('Total Stock Value', formatInr(ov.manufacturerStockValue)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          _reportCard(
-            title: 'Brand Inventory Breakdown',
-            children: d.brands.isEmpty
-                ? const [
-                    Text(
-                      'No brand stock data loaded yet.',
-                      style: TextStyle(fontSize: 13, color: AppColors.muted),
-                    ),
-                  ]
-                : [
-                    for (final b in d.brands)
-                      _row(
-                        '${b.name} (${b.stockUnits} units)',
-                        formatInr(b.inventoryValue),
-                      ),
-                  ],
-          ),
-          const SizedBox(height: 14),
-          _reportCard(
-            title: 'Mapped Network Summary',
-            children: [
-              _row('Mapped Retailers', '${d.mappedNetwork.mappedRetailers}'),
-              _row('Mapped Distributors', '${d.mappedNetwork.mappedDistributors}'),
-              _row('Mapped Salesmen', '${d.mappedNetwork.mappedSalesmen}'),
-              _row('Total Mapped Users', '${d.mappedNetwork.totalMappedUsers}'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _reportCard({
-    required String title,
-    required List<Widget> children,
-  }) =>
-      Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w800,
-                color: AppColors.text,
-              ),
-            ),
-            const SizedBox(height: 10),
-            ...children,
-          ],
-        ),
-      );
-
-  Widget _row(String k, String v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                k,
-                style: const TextStyle(fontSize: 13.5, color: AppColors.muted),
-              ),
-            ),
-            Text(
-              v,
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.text,
-              ),
-            ),
-          ],
-        ),
-      );
-}
-
 /// Manufacturer Settings tab matching the app's Distributor/Salesman Settings pattern.
 class ManufacturerSettingsTab extends StatefulWidget {
   final Session session;
@@ -6006,25 +5903,14 @@ class _ManufacturerSettingsTabState extends State<ManufacturerSettingsTab> {
               icon: Icons.assignment_return_outlined,
               color: _kMfgRed,
               title: 'Returns',
-              onTap: () => _push(
-                const ManufacturerRecordsScreen(
-                  title: 'Returns',
-                  route: ManufacturerService.returnsRoute,
-                  emptyText: 'No manufacturer return requests found.',
-                ),
-              ),
+              onTap: () => _push(const ManufacturerApprovedReturnsScreen()),
             ),
             _settingsTile(
               icon: Icons.swap_horiz_rounded,
               color: _kMfgPurple,
               title: 'Stock Transfers',
-              onTap: () => _push(
-                const ManufacturerRecordsScreen(
-                  title: 'Stock Transfers',
-                  route: ManufacturerService.stockTransfersRoute,
-                  emptyText: 'No stock transfers recorded.',
-                ),
-              ),
+              onTap: () =>
+                  _push(const ManufacturerStockTransferHistoryScreen()),
             ),
             _settingsTile(
               icon: Icons.hub_outlined,
@@ -6033,6 +5919,48 @@ class _ManufacturerSettingsTabState extends State<ManufacturerSettingsTab> {
               onTap: () => _push(
                 ManufacturerNetworkAccountsScreen(
                   initialAccounts: widget.networkAccounts,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _settingsSection(
+          title: 'Support & Directory',
+          children: [
+            _settingsTile(
+              icon: Icons.support_agent_outlined,
+              color: _kMfgBlue,
+              title: 'Support Tickets',
+              onTap: () => _push(const ManufacturerSupportTicketsScreen()),
+            ),
+            _settingsTile(
+              icon: Icons.storefront_outlined,
+              color: _kMfgPurple,
+              title: 'Manage Retailers',
+              onTap: () => _push(
+                const ManufacturerDirectoryScreen(
+                  type: ManufacturerDirectoryType.retailer,
+                ),
+              ),
+            ),
+            _settingsTile(
+              icon: Icons.badge_outlined,
+              color: const Color(0xFFF97316),
+              title: 'Manage Salesman',
+              onTap: () => _push(
+                const ManufacturerDirectoryScreen(
+                  type: ManufacturerDirectoryType.salesman,
+                ),
+              ),
+            ),
+            _settingsTile(
+              icon: Icons.domain_outlined,
+              color: _kMfgTeal,
+              title: 'Manage Distributor',
+              onTap: () => _push(
+                const ManufacturerDirectoryScreen(
+                  type: ManufacturerDirectoryType.distributor,
                 ),
               ),
             ),

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../core/invoice_models.dart' show InvoiceListItem;
 import '../../core/models.dart' show ProductCategory, ProductItem, ProductScheme;
 
 /// Returns ISO-8601 week string (`YYYY-Www`, e.g. `2026-W50`) for [rawDate].
@@ -313,9 +314,47 @@ dynamic _first(Map<String, dynamic> j, List<String> keys) {
 Map<String, dynamic> _asMap(dynamic v) =>
     v is Map ? Map<String, dynamic>.from(v) : const <String, dynamic>{};
 
+List<dynamic> _extractList(dynamic v, [int depth = 0]) {
+  if (v is List) return v;
+  if (v is Map && depth < 3) {
+    final m = Map<String, dynamic>.from(v);
+    const listKeys = [
+      'items',
+      'rows',
+      'list',
+      'records',
+      'data',
+      'results',
+      'entries',
+      'orders',
+      'invoices',
+      'pending_payments',
+      'payments',
+      'collections',
+      'visits',
+    ];
+    for (final k in listKeys) {
+      if (m.containsKey(k) && m[k] != null) {
+        final extracted = _extractList(m[k], depth + 1);
+        if (extracted.isNotEmpty) return extracted;
+      }
+    }
+  }
+  return const [];
+}
+
+dynamic _firstInMaps(List<Map<String, dynamic>> maps, List<String> keys) {
+  for (final m in maps) {
+    final hit = _first(m, keys);
+    if (hit != null) return hit;
+  }
+  return null;
+}
+
 List<T> _toList<T>(dynamic v, T Function(Map<String, dynamic>) build) {
-  if (v is! List) return const [];
-  return v
+  final list = _extractList(v);
+  if (list.isEmpty) return const [];
+  return list
       .whereType<Map>()
       .map((e) => build(Map<String, dynamic>.from(e)))
       .toList();
@@ -1418,6 +1457,8 @@ class SalesmanPortfolioItem {
   final int retailerId;
   final int formId;
   final int userId;
+  final int accountId;
+  final String distributorName;
   final String shopName;
   final String ownerName;
   final String licenseName;
@@ -1480,6 +1521,8 @@ class SalesmanPortfolioItem {
     required this.retailerId,
     this.formId = 0,
     this.userId = 0,
+    this.accountId = 0,
+    this.distributorName = '',
     this.shopName = '',
     this.ownerName = '',
     this.licenseName = '',
@@ -1745,10 +1788,27 @@ class SalesmanPortfolioItem {
         0;
     final monthlyPurchase = _firstAmount(flat, ['monthly_purchase', 'monthly_sales']) ?? 0;
 
+    final distMap = _asMap(flat['distributor']);
+    final distName = _toStr(_first(flat, [
+      'distributor_name',
+      'mapped_distributor',
+      'company_name',
+    ])).trim();
+    final resolvedDistName = distName.isNotEmpty
+        ? distName
+        : _toStr(_first(distMap, ['name', 'company_name', 'distributor_name']) ??
+                (flat['distributor'] is String ? flat['distributor'] : null))
+            .trim();
+    final resolvedUserId = _toInt(flat['user_id']);
+    final resolvedAccountId =
+        _toInt(_first(flat, ['account_id', 'user_id', 'account']));
+
     return SalesmanPortfolioItem(
-      retailerId: _toInt(_first(flat, ['retailer_id', 'id', 'vendor_id'])),
+      retailerId: _toInt(_first(flat, ['retailer_id', 'id', 'vendor_id', 'account_id', 'user_id'])),
       formId: _toInt(_first(flat, ['form_id', 'vendor_data_sheet_id', 'vds_id', 'id'])),
-      userId: _toInt(flat['user_id']),
+      userId: resolvedUserId,
+      accountId: resolvedAccountId > 0 ? resolvedAccountId : resolvedUserId,
+      distributorName: resolvedDistName,
       shopName: shopName,
       ownerName: ownerName == shopName ? '' : ownerName,
       licenseName: licenseName.isNotEmpty
@@ -2483,7 +2543,7 @@ class SalesmanApprovedOrder {
         0;
 
     final payStatus = _toStr(
-      _first(j, ['payment_status', 'payment_badge']) ??
+      _first(j, ['payment_status', 'payment_status_label', 'payment_badge']) ??
           _first(paymentMap, ['status', 'badge']) ??
           invoiceMap['payment_status'],
     ).trim();
@@ -2522,7 +2582,8 @@ class SalesmanApprovedOrder {
           nestedOrder['invoice_status'],
     ).trim();
     final ordStatus = _toStr(
-      _first(j, ['order_status', 'status']) ?? nestedOrder['order_status'],
+      _first(j, ['order_status', 'status', 'invoice_status', 'payment_status_label']) ??
+          nestedOrder['order_status'],
     ).trim();
 
     final dispStatus = _toStr(
@@ -2861,6 +2922,8 @@ class SalesmanCollectionPaymentRecord {
   final String collectedBy;
   final String status;
   final String notes;
+  final String invoiceNumber;
+  final String orderNumber;
 
   const SalesmanCollectionPaymentRecord({
     this.id = 0,
@@ -2871,11 +2934,17 @@ class SalesmanCollectionPaymentRecord {
     this.collectedBy = '',
     this.status = '',
     this.notes = '',
+    this.invoiceNumber = '',
+    this.orderNumber = '',
   });
 
   factory SalesmanCollectionPaymentRecord.fromJson(Map<String, dynamic> j) {
+    final orderId = _toInt(_first(j, ['order_id']));
+    final orderNo = _toStr(_first(j, ['order_number', 'order_no'])).trim();
     return SalesmanCollectionPaymentRecord(
-      id: _toInt(_first(j, ['id', 'payment_id', 'ledger_id', 'collection_id'])),
+      id: _toInt(
+        _first(j, ['id', 'payment_id', 'ledger_id', 'collection_id', 'order_id']),
+      ),
       amount: _firstAmount(j, [
             'amount_paid',
             'collected_amount',
@@ -2891,13 +2960,29 @@ class SalesmanCollectionPaymentRecord {
         _first(j, ['payment_date', 'collected_at', 'created_at', 'date']),
       ).trim(),
       referenceNumber: _toStr(
-        _first(j, ['reference_no', 'reference_number', 'transaction_id', 'utr']),
+        _first(j, [
+          'reference_no',
+          'reference_number',
+          'reference',
+          'transaction_id',
+          'utr',
+        ]),
       ).trim(),
       collectedBy: _toStr(
-        _first(j, ['collected_by', 'reconciled_by', 'salesman_name', 'user_name']),
+        _first(j, [
+          'collected_by',
+          'reconciled_by',
+          'payment_done_by',
+          'salesman_name',
+          'user_name',
+        ]),
       ).trim(),
       status: _toStr(_first(j, ['status', 'payment_status'])).trim(),
       notes: _toStr(_first(j, ['notes', 'remarks', 'description'])).trim(),
+      invoiceNumber: _toStr(_first(j, ['invoice_number', 'invoice_no'])).trim(),
+      orderNumber: orderNo.isNotEmpty
+          ? orderNo
+          : (orderId > 0 ? 'ORD-$orderId' : ''),
     );
   }
 }
@@ -3091,6 +3176,7 @@ class SalesmanCollectionItem {
     final pricingMap = _asMap(j['pricing']);
     final poMap = _asMap(j['purchase_order']);
 
+    final visitId = _toInt(_first(j, ['visit_id']));
     final orderId = _toInt(_first(j, ['order_id']) ?? nestedOrder['id'] ?? (j.containsKey('order_number') ? j['id'] : null));
     final invoiceId = _toInt(
       _first(j, ['invoice_id', 'inv_id']) ??
@@ -3103,10 +3189,15 @@ class SalesmanCollectionItem {
       _first(j, ['invoice_number', 'inv_no']) ??
           _first(invoiceMap, ['invoice_number', 'number']),
     ).trim();
-    final orderNo = _toStr(
+    final rawOrderNo = _toStr(
       _first(j, ['order_number', 'display_number']) ??
           nestedOrder['order_number'],
     ).trim();
+    final orderNo = rawOrderNo.isNotEmpty
+        ? rawOrderNo
+        : (invNo.isEmpty && orderId <= 0 && invoiceId <= 0 && visitId > 0
+            ? 'Visit #$visitId'
+            : '');
     final poNo = _toStr(
       _first(j, ['po_number']) ?? poMap['po_number'],
     ).trim();
@@ -3192,27 +3283,37 @@ class SalesmanCollectionItem {
         _firstAmount(pricingMap, ['order_total', 'total']) ??
         _firstAmount(invoiceMap, ['total', 'subtotal', 'total_amount']) ??
         0;
+    final isVisitCollection = visitId > 0 &&
+        j['due_amount'] == null &&
+        j['total_amount'] == null &&
+        j['invoice_total'] == null;
     var paid = _firstAmount(j, [
           'paid_amount',
           'collected_amount',
           'received_amount',
           'paid',
+          if (isVisitCollection) 'amount',
         ]) ??
         _firstAmount(paymentMap, ['paid_amount', 'collected_amount']) ??
         _firstAmount(invoiceMap, ['paid_amount']) ??
         0;
-    var due = _firstAmount(j, _kDuePayKeys) ??
-        _firstAmount(paymentMap, ['due_amount', 'pending_amount']) ??
-        _firstAmount(invoiceMap, ['due_amount']) ??
-        0;
+    var due = isVisitCollection
+        ? 0.0
+        : (_firstAmount(j, _kDuePayKeys) ??
+            _firstAmount(paymentMap, ['due_amount', 'pending_amount']) ??
+            _firstAmount(invoiceMap, ['due_amount']) ??
+            0);
 
-    final payStatus = _toStr(
+    final rawPayStatus = _toStr(
       _first(j, ['payment_status', 'status']) ??
           _first(paymentMap, ['status', 'payment_status']) ??
           invoiceMap['payment_status'],
     ).trim();
+    final payStatus = rawPayStatus.isNotEmpty
+        ? rawPayStatus
+        : (isVisitCollection ? 'Collected' : '');
 
-    if (payStatus.toLowerCase() == 'paid') {
+    if (payStatus.toLowerCase() == 'paid' || isVisitCollection) {
       if (paid <= 0 && total > 0) paid = total;
       due = 0;
     } else if (due <= 0 &&
@@ -3228,14 +3329,14 @@ class SalesmanCollectionItem {
     ).trim();
     final dueDate = rawDueDate == '0000-00-00' ? '' : rawDueDate;
     final invoiceDate = _toStr(
-      _first(j, ['invoice_date', 'formatted_date', 'created_at', 'order_date']) ??
+      _first(j, ['invoice_date', 'formatted_date', 'created_at', 'order_date', 'date']) ??
           invoiceMap['invoice_date'],
     ).trim();
     final orderDate = _toStr(
-      _first(j, ['order_date', 'formatted_date', 'created_at']),
+      _first(j, ['order_date', 'formatted_date', 'created_at', 'date']),
     ).trim();
     final paymentDate = _toStr(
-      _first(j, ['payment_date', 'last_payment_date']) ??
+      _first(j, ['payment_date', 'last_payment_date', 'date']) ??
           paymentMap['payment_date'],
     ).trim();
 
@@ -3257,7 +3358,7 @@ class SalesmanCollectionItem {
     }
 
     final payMethod = _toStr(
-      _first(j, ['payment_method', 'method']) ??
+      _first(j, ['payment_method', 'payment_mode', 'method']) ??
           paymentMap['method'] ??
           invoiceMap['payment_method'],
     ).trim();
@@ -3731,6 +3832,780 @@ class SalesmanCart {
           (totalMrp - subtotal).clamp(0, double.infinity),
       hasStockIssue: _toBool(cartMap['has_stock_issue']),
       items: items,
+    );
+  }
+}
+
+/// Visit history entry rendered in Retailer Business Overview.
+class SalesmanRetailerVisitRecord {
+  final int id;
+  final int retailerId;
+  final String shopName;
+  final String purpose;
+  final String shopType;
+  final String paymentMode;
+  final double collectionAmount;
+  final String invoiceNumber;
+  final String remarks;
+  final String visitedAt;
+  final String salesmanName;
+
+  const SalesmanRetailerVisitRecord({
+    this.id = 0,
+    this.retailerId = 0,
+    this.shopName = '',
+    this.purpose = '',
+    this.shopType = '',
+    this.paymentMode = '',
+    this.collectionAmount = 0,
+    this.invoiceNumber = '',
+    this.remarks = '',
+    this.visitedAt = '',
+    this.salesmanName = '',
+  });
+
+  String get purposeLabel {
+    switch (purpose.trim().toLowerCase()) {
+      case 'order':
+        return 'Order booking';
+      case 'payment':
+      case 'collection':
+        return 'Payment collection';
+      case 'relation':
+      case 'relationship':
+        return 'Relationship visit';
+      default:
+        return purpose.trim().isNotEmpty ? purpose.trim() : 'Visit';
+    }
+  }
+
+  factory SalesmanRetailerVisitRecord.fromDsrVisit(DsrVisitEntry e) {
+    final dt = e.visitedAt;
+    final ymd =
+        '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} '
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    return SalesmanRetailerVisitRecord(
+      retailerId: e.retailerId ?? 0,
+      shopName: e.shopName,
+      purpose: e.purpose,
+      shopType: e.shopType,
+      paymentMode: e.paymentMode,
+      collectionAmount: e.collectionAmount,
+      invoiceNumber: e.invoiceNumber,
+      remarks: e.remarks,
+      visitedAt: ymd,
+    );
+  }
+
+  factory SalesmanRetailerVisitRecord.fromJson(Map<String, dynamic> j) {
+    return SalesmanRetailerVisitRecord(
+      id: _toInt(_first(j, ['id', 'visit_id'])),
+      retailerId: _toInt(_first(j, ['retailer_id'])),
+      shopName: _toStr(_first(j, ['shop_name', 'retailer_name'])).trim(),
+      purpose: _toStr(_first(j, ['purpose', 'visit_purpose', 'type'])).trim(),
+      shopType: _toStr(_first(j, ['shop_type'])).trim(),
+      paymentMode: _toStr(_first(j, ['payment_mode', 'collection_type', 'mode'])).trim(),
+      collectionAmount:
+          _firstAmount(j, ['collection_amount', 'amount', 'collected']) ?? 0,
+      invoiceNumber: _toStr(_first(j, ['invoice_number', 'invoice_no'])).trim(),
+      remarks: _toStr(_first(j, ['remarks', 'notes', 'comment', 'comments'])).trim(),
+      visitedAt: _toStr(
+        _first(j, ['visited_at', 'visit_date', 'created_at', 'date']),
+      ).trim(),
+      salesmanName: _toStr(_first(j, ['salesman_name', 'visited_by'])).trim(),
+    );
+  }
+}
+
+/// Retailer Business Overview payload shown inside DSR -> Retailer Overview tab.
+class SalesmanRetailerOverviewData {
+  final List<SalesmanPortfolioItem> mappedRetailers;
+  final SalesmanPortfolioItem? selectedRetailer;
+  final List<SalesmanApprovedOrder> orders;
+  final List<InvoiceListItem> invoices;
+  final List<SalesmanCollectionItem> pendingPayments;
+  final List<SalesmanCollectionPaymentRecord> paymentHistory;
+  final List<SalesmanCollectionItem> myCollections;
+  final List<SalesmanRetailerVisitRecord> visitHistory;
+  final double creditLimit;
+  final double currentBalance;
+  final double overdueAmount;
+  final double availableCredit;
+  final int totalOrders;
+  final double totalOrderValue;
+  final int totalInvoices;
+  final double totalPaid;
+  final double pendingAmount;
+  final int pendingPaymentsCount;
+  final int creditDurationDays;
+  final double? creditUtilisationPct;
+  final int? periodOrdersCount;
+  final double? periodSalesAmount;
+  final double? periodPaidAmount;
+  final double? periodOutstandingAmount;
+  final String overviewScope;
+  final int maxPageCount;
+  final Map<String, int> sectionPageCounts;
+  final Map<String, int> sectionMatchedCounts;
+
+  const SalesmanRetailerOverviewData({
+    this.mappedRetailers = const [],
+    this.selectedRetailer,
+    this.orders = const [],
+    this.invoices = const [],
+    this.pendingPayments = const [],
+    this.paymentHistory = const [],
+    this.myCollections = const [],
+    this.visitHistory = const [],
+    this.creditLimit = 0,
+    this.currentBalance = 0,
+    this.overdueAmount = 0,
+    this.availableCredit = 0,
+    this.totalOrders = 0,
+    this.totalOrderValue = 0,
+    this.totalInvoices = 0,
+    this.totalPaid = 0,
+    this.pendingAmount = 0,
+    this.pendingPaymentsCount = 0,
+    this.creditDurationDays = 0,
+    this.creditUtilisationPct,
+    this.periodOrdersCount,
+    this.periodSalesAmount,
+    this.periodPaidAmount,
+    this.periodOutstandingAmount,
+    this.overviewScope = '',
+    this.maxPageCount = 1,
+    this.sectionPageCounts = const {},
+    this.sectionMatchedCounts = const {},
+  });
+
+  double get resolvedCreditUtilisationPct {
+    if (creditUtilisationPct != null) {
+      return creditUtilisationPct!.clamp(0, 100).toDouble();
+    }
+    if (creditLimit <= 0) return 0;
+    return ((currentBalance / creditLimit) * 100).clamp(0, 100).toDouble();
+  }
+
+  int get resolvedCreditDurationDays =>
+      creditDurationDays > 0
+          ? creditDurationDays
+          : (selectedRetailer?.creditDuration.toInt() ?? 0);
+
+  int get resolvedPendingPaymentsCount =>
+      pendingPaymentsCount > 0 ? pendingPaymentsCount : pendingPayments.length;
+
+  int get resolvedPeriodOrdersCount => periodOrdersCount ?? totalOrders;
+
+  double get resolvedPeriodSalesAmount =>
+      periodSalesAmount ?? totalOrderValue;
+
+  double get resolvedPeriodPaidAmount => periodPaidAmount ?? totalPaid;
+
+  double get resolvedPeriodOutstandingAmount =>
+      periodOutstandingAmount ?? currentBalance;
+
+  factory SalesmanRetailerOverviewData.fromResponse(Map<String, dynamic> res) {
+    final rawData = res['data'];
+    final map = rawData is Map
+        ? Map<String, dynamic>.from(rawData)
+        : Map<String, dynamic>.from(res);
+    final detailMap = _asMap(map['detail']);
+    final sectionsMap = _asMap(map['sections']);
+    final sectionCountsMap = _asMap(map['section_counts']);
+    final paginationMap = _asMap(map['pagination']);
+    final overviewScope = _toStr(map['overview_scope']).trim();
+    final selectedRetailerId = _toInt(map['selected_retailer_id']);
+
+    final searchMaps = <Map<String, dynamic>>[
+      map,
+      if (detailMap.isNotEmpty) detailMap,
+      for (final k in const [
+        'overview',
+        'retailer_overview',
+        'records',
+        'lists',
+        'sections',
+        'transactions',
+        'history',
+        'details',
+        'data',
+      ])
+        if (map[k] is Map) Map<String, dynamic>.from(map[k] as Map),
+    ];
+
+    final rawRetailers = _firstInMaps(searchMaps, [
+      'mapped_retailers',
+      'retailers',
+      'active_retailers',
+      'outlets',
+      'addresses',
+      'portfolio',
+      'retailer_list',
+    ]);
+    final mapped = _toList(rawRetailers, SalesmanPortfolioItem.fromJson);
+
+    final selectedRaw = _firstInMaps([map], [
+      'selected_retailer',
+      'retailer',
+      'retailer_info',
+      'account',
+      'active_retailer',
+    ]);
+    final detailRetailerMap = _asMap(detailMap['retailer']);
+    final selectedMap = <String, dynamic>{
+      ..._asMap(detailRetailerMap['vendor_assessment']),
+      ..._asMap(detailRetailerMap['profile']),
+      if (detailRetailerMap.isNotEmpty) ...detailRetailerMap,
+      if (selectedRaw is Map) ...Map<String, dynamic>.from(selectedRaw),
+    };
+    final detailDistributor = _asMap(detailRetailerMap['distributor']);
+    if (detailDistributor.isNotEmpty &&
+        _toStr(selectedMap['distributor_name']).trim().isEmpty) {
+      selectedMap['distributor_name'] =
+          _toStr(detailDistributor['name']).trim();
+    }
+
+    SalesmanPortfolioItem? matchedMapped;
+    if (selectedRetailerId > 0) {
+      for (final r in mapped) {
+        if (r.retailerId == selectedRetailerId || r.accountId == selectedRetailerId) {
+          matchedMapped = r;
+          break;
+        }
+      }
+    }
+
+    SalesmanPortfolioItem? selected;
+    if (selectedMap.isNotEmpty) {
+      final parsedSelected = SalesmanPortfolioItem.fromJson(selectedMap);
+      selected = matchedMapped == null
+          ? parsedSelected
+          : SalesmanPortfolioItem(
+              retailerId: parsedSelected.retailerId > 0
+                  ? parsedSelected.retailerId
+                  : matchedMapped.retailerId,
+              formId: parsedSelected.formId > 0
+                  ? parsedSelected.formId
+                  : matchedMapped.formId,
+              userId: parsedSelected.userId > 0
+                  ? parsedSelected.userId
+                  : matchedMapped.userId,
+              accountId: parsedSelected.accountId > 0
+                  ? parsedSelected.accountId
+                  : matchedMapped.accountId,
+              distributorName: parsedSelected.distributorName.isNotEmpty
+                  ? parsedSelected.distributorName
+                  : matchedMapped.distributorName,
+              shopName: parsedSelected.shopName.isNotEmpty
+                  ? parsedSelected.shopName
+                  : matchedMapped.shopName,
+              ownerName: parsedSelected.ownerName.isNotEmpty
+                  ? parsedSelected.ownerName
+                  : matchedMapped.ownerName,
+              licenseName: parsedSelected.licenseName.isNotEmpty
+                  ? parsedSelected.licenseName
+                  : matchedMapped.licenseName,
+              licenseNumber: parsedSelected.licenseNumber.isNotEmpty
+                  ? parsedSelected.licenseNumber
+                  : matchedMapped.licenseNumber,
+              retailerCode: parsedSelected.retailerCode.isNotEmpty
+                  ? parsedSelected.retailerCode
+                  : matchedMapped.retailerCode,
+              mobile: parsedSelected.mobile.isNotEmpty
+                  ? parsedSelected.mobile
+                  : matchedMapped.mobile,
+              email: parsedSelected.email.isNotEmpty
+                  ? parsedSelected.email
+                  : matchedMapped.email,
+              fullAddress: parsedSelected.fullAddress.isNotEmpty
+                  ? parsedSelected.fullAddress
+                  : matchedMapped.fullAddress,
+              city: parsedSelected.city.isNotEmpty
+                  ? parsedSelected.city
+                  : matchedMapped.city,
+              state: parsedSelected.state.isNotEmpty
+                  ? parsedSelected.state
+                  : matchedMapped.state,
+              category: parsedSelected.category.isNotEmpty
+                  ? parsedSelected.category
+                  : matchedMapped.category,
+              status: parsedSelected.status.isNotEmpty
+                  ? parsedSelected.status
+                  : matchedMapped.status,
+              creditLimit: parsedSelected.creditLimit > 0
+                  ? parsedSelected.creditLimit
+                  : matchedMapped.creditLimit,
+              creditDuration: parsedSelected.creditDuration > 0
+                  ? parsedSelected.creditDuration
+                  : matchedMapped.creditDuration,
+              currentBalance: parsedSelected.currentBalance > 0
+                  ? parsedSelected.currentBalance
+                  : matchedMapped.currentBalance,
+              overdueAmount: parsedSelected.overdueAmount > 0
+                  ? parsedSelected.overdueAmount
+                  : matchedMapped.overdueAmount,
+              monthlyPurchase: parsedSelected.monthlyPurchase > 0
+                  ? parsedSelected.monthlyPurchase
+                  : matchedMapped.monthlyPurchase,
+              lifetimeOrderValue: parsedSelected.lifetimeOrderValue > 0
+                  ? parsedSelected.lifetimeOrderValue
+                  : matchedMapped.lifetimeOrderValue,
+              totalOrders: parsedSelected.totalOrders > 0
+                  ? parsedSelected.totalOrders
+                  : matchedMapped.totalOrders,
+            );
+    } else if (matchedMapped != null) {
+      selected = matchedMapped;
+    } else if (overviewScope != 'mapped_retailer_selector' &&
+        mapped.isNotEmpty) {
+      selected = mapped.first;
+    }
+
+    final sectionPageCounts = <String, int>{};
+    final sectionMatchedCounts = <String, int>{};
+    for (final key in const [
+      'orders',
+      'invoices',
+      'pending',
+      'payments',
+      'collections',
+      'visits',
+    ]) {
+      final sec = _asMap(sectionsMap[key]);
+      final cnt = _asMap(sectionCountsMap[key]);
+      final pc = _toInt(_first(sec, ['page_count']) ?? cnt['page_count']);
+      final mr = _toInt(_first(sec, ['matched_rows']) ?? cnt['matched_rows']);
+      if (pc > 0) sectionPageCounts[key] = pc;
+      if (mr >= 0 && (sec.isNotEmpty || cnt.isNotEmpty)) {
+        sectionMatchedCounts[key] = mr;
+      }
+    }
+    final maxPageCount = _toInt(paginationMap['max_page_count']);
+
+    final hasSections = sectionsMap.isNotEmpty;
+    dynamic sectionRows(String sectionKey, List<String> fallbackKeys) {
+      if (hasSections && sectionsMap.containsKey(sectionKey)) {
+        final sec = _asMap(sectionsMap[sectionKey]);
+        if (sec.containsKey('rows')) return sec['rows'];
+        if (sectionsMap[sectionKey] is List) return sectionsMap[sectionKey];
+      }
+      return _firstInMaps(searchMaps, fallbackKeys);
+    }
+
+    var orders = _toList(
+      sectionRows('orders', [
+        'orders',
+        'recent_orders',
+        'approved_orders',
+        'orders_list',
+        'order_list',
+        'retailer_orders',
+        'order_history',
+        'booked_orders',
+        'sales_orders',
+      ]),
+      SalesmanApprovedOrder.fromJson,
+    );
+    var invoices = _toList(
+      sectionRows('invoices', [
+        'invoices',
+        'recent_invoices',
+        'invoices_list',
+        'invoice_list',
+        'retailer_invoices',
+        'invoice_history',
+        'bills',
+      ]),
+      InvoiceListItem.fromJson,
+    );
+    var pendingPayments = _toList(
+      sectionRows('pending', [
+        'pending_payments',
+        'pending_overdue_payments',
+        'pending_or_overdue_payments',
+        'pending_and_overdue_payments',
+        'overdue_payments',
+        'pending_overdue',
+        'dues',
+        'pending_dues',
+        'outstanding_payments',
+        'pending_invoices',
+        'unpaid_invoices',
+        'pending_collections',
+        'overdue_dues',
+      ]),
+      SalesmanCollectionItem.fromJson,
+    );
+    var paymentHistory = _toList(
+      sectionRows('payments', [
+        'payment_history',
+        'payments_history',
+        'payments',
+        'recent_payments',
+        'payment_records',
+        'paid_payments',
+        'retailer_payments',
+        'payment_transactions',
+      ]),
+      SalesmanCollectionPaymentRecord.fromJson,
+    );
+    var myCollections = _toList(
+      sectionRows('collections', [
+        'my_collections',
+        'salesman_collections',
+        'collections',
+        'collections_list',
+        'collection_history',
+        'collected_payments',
+      ]),
+      SalesmanCollectionItem.fromJson,
+    );
+    final visitHistory = _toList(
+      sectionRows('visits', [
+        'visit_history',
+        'visits_history',
+        'visits',
+        'daily_visits',
+        'retailer_visits',
+        'visit_logs',
+        'dsr_visits',
+      ]),
+      SalesmanRetailerVisitRecord.fromJson,
+    );
+
+    if (!hasSections) {
+      if (orders.isEmpty && invoices.isNotEmpty) {
+        orders = invoices
+            .map(
+              (inv) => SalesmanApprovedOrder(
+                orderId: inv.id,
+                orderNumber: inv.invoiceNumber.isNotEmpty
+                    ? inv.invoiceNumber
+                    : 'INV-${inv.id}',
+                invoiceNumber:
+                    inv.invoiceNumber.isNotEmpty ? inv.invoiceNumber : null,
+                retailerId: inv.retailerId,
+                retailerName: inv.customerName,
+                total: inv.subtotal,
+                paidAmount:
+                    inv.paymentStatus.toLowerCase() == 'paid' ? inv.subtotal : 0,
+                dueAmount:
+                    inv.paymentStatus.toLowerCase() == 'paid' ? 0 : inv.subtotal,
+                paymentStatus: inv.paymentStatus.isNotEmpty
+                    ? inv.paymentStatus
+                    : 'Pending',
+                paymentMethod: inv.paymentMethod,
+                invoiceAvailable: inv.id > 0 || inv.invoiceNumber.isNotEmpty,
+                invoicePdfUrl: inv.pdfUrl,
+                createdAt: inv.createdAt,
+              ),
+            )
+            .toList();
+      }
+
+      if (invoices.isEmpty && (orders.isNotEmpty || pendingPayments.isNotEmpty || myCollections.isNotEmpty)) {
+        final seenInvKeys = <String>{};
+        final derivedInvoices = <InvoiceListItem>[];
+        for (final o in orders) {
+          final invNo = (o.invoiceNumber ?? '').trim();
+          if (invNo.isEmpty) continue;
+          if (!seenInvKeys.add(invNo)) continue;
+          derivedInvoices.add(
+            InvoiceListItem(
+              id: o.orderId,
+              retailerId: o.retailerId,
+              invoiceNumber: invNo,
+              customerName: o.retailerName,
+              subtotal: o.total,
+              paymentStatus: o.paymentStatus,
+              paymentMethod: o.paymentMethod,
+              createdAt: o.formattedDate ?? o.createdAt,
+              pdfUrl: o.invoicePdfUrl,
+            ),
+          );
+        }
+        for (final c in [...pendingPayments, ...myCollections]) {
+          final invNo = c.invoiceNumber.trim();
+          final key = invNo.isNotEmpty
+              ? invNo
+              : (c.invoiceId > 0 ? 'id:${c.invoiceId}' : '');
+          if (key.isEmpty || !seenInvKeys.add(key)) continue;
+          derivedInvoices.add(
+            InvoiceListItem(
+              id: c.invoiceId > 0 ? c.invoiceId : c.orderId,
+              retailerId: c.retailerId,
+              invoiceNumber: invNo.isNotEmpty ? invNo : 'INV-${c.invoiceId}',
+              customerName: c.displayRetailer,
+              subtotal: c.totalAmount > 0 ? c.totalAmount : c.dueAmount,
+              paymentStatus: c.resolvedStatusLabel,
+              paymentMethod: c.paymentMethod,
+              createdAt: c.displayDate,
+              pdfUrl: c.invoicePdfUrl,
+            ),
+          );
+        }
+        invoices = derivedInvoices;
+      }
+
+      if (pendingPayments.isEmpty) {
+        if (myCollections.isNotEmpty) {
+          pendingPayments = myCollections
+              .where((c) => !c.isPaid && c.dueAmount > 0)
+              .toList();
+        }
+        if (pendingPayments.isEmpty && invoices.isNotEmpty) {
+          pendingPayments = invoices
+              .where((inv) {
+                final st = inv.paymentStatus.trim().toLowerCase();
+                return st != 'paid' && st != 'cancelled' && inv.subtotal > 0;
+              })
+              .map((inv) {
+                final st = inv.paymentStatus.trim();
+                final isOverdue = st.toLowerCase().contains('overdue');
+                return SalesmanCollectionItem(
+                  orderId: inv.id,
+                  invoiceId: inv.id,
+                  invoiceNumber: inv.invoiceNumber,
+                  retailerId: inv.retailerId,
+                  retailerName: inv.customerName,
+                  shopName: inv.customerName,
+                  totalAmount: inv.subtotal,
+                  dueAmount: inv.subtotal,
+                  invoiceDate: inv.createdAt,
+                  paymentStatus: st.isNotEmpty ? st : 'Pending',
+                  statusLabel: st,
+                  paymentMethod: inv.paymentMethod,
+                  isOverdue: isOverdue,
+                  invoicePdfUrl: inv.pdfUrl,
+                );
+              })
+              .toList();
+        }
+        if (pendingPayments.isEmpty && orders.isNotEmpty) {
+          pendingPayments = orders
+              .where((o) => !o.isPaid && o.dueAmount > 0)
+              .map(SalesmanCollectionItem.fromApprovedOrder)
+              .toList();
+        }
+      }
+
+      if (paymentHistory.isEmpty) {
+        final derivedPayments = <SalesmanCollectionPaymentRecord>[];
+        for (final c in [...myCollections, ...pendingPayments]) {
+          if (c.payments.isNotEmpty) {
+            for (final p in c.payments) {
+              derivedPayments.add(
+                SalesmanCollectionPaymentRecord(
+                  id: p.id,
+                  amount: p.amount,
+                  paymentMode: p.paymentMode,
+                  paymentDate: p.paymentDate,
+                  referenceNumber: p.referenceNumber,
+                  collectedBy: p.collectedBy,
+                  status: p.status.isNotEmpty ? p.status : 'Paid',
+                  notes: p.notes,
+                  invoiceNumber: p.invoiceNumber.isNotEmpty
+                      ? p.invoiceNumber
+                      : c.invoiceNumber,
+                  orderNumber:
+                      p.orderNumber.isNotEmpty ? p.orderNumber : c.orderNumber,
+                ),
+              );
+            }
+          } else if (c.paidAmount > 0 || c.isPaid) {
+            derivedPayments.add(
+              SalesmanCollectionPaymentRecord(
+                id: c.invoiceId > 0 ? c.invoiceId : c.orderId,
+                amount: c.paidAmount > 0 ? c.paidAmount : c.totalAmount,
+                paymentMode: c.paymentMethod ?? '',
+                paymentDate: (c.paymentDate ?? c.displayDate).trim(),
+                status: c.resolvedStatusLabel,
+                invoiceNumber: c.invoiceNumber,
+                orderNumber: c.orderNumber,
+              ),
+            );
+          }
+        }
+        if (derivedPayments.isEmpty && orders.isNotEmpty) {
+          for (final o in orders) {
+            if (o.paidAmount > 0 || o.isPaid) {
+              derivedPayments.add(
+                SalesmanCollectionPaymentRecord(
+                  id: o.orderId,
+                  amount: o.paidAmount > 0 ? o.paidAmount : o.total,
+                  paymentMode: o.paymentMethod ?? '',
+                  paymentDate: (o.paymentDate ?? o.displayDate).trim(),
+                  status: o.paymentStatus,
+                  invoiceNumber: o.invoiceNumber ?? '',
+                  orderNumber: o.orderNumber,
+                ),
+              );
+            }
+          }
+        }
+        paymentHistory = derivedPayments;
+      }
+
+      if (myCollections.isEmpty && paymentHistory.isNotEmpty) {
+        myCollections = paymentHistory
+            .map(
+              (p) => SalesmanCollectionItem(
+                orderId: p.id,
+                invoiceId: p.id,
+                invoiceNumber: p.invoiceNumber,
+                orderNumber: p.orderNumber,
+                retailerId: selected?.retailerId ?? 0,
+                retailerName: selected?.displayName ?? '',
+                shopName: selected?.shopName ?? '',
+                totalAmount: p.amount,
+                paidAmount: p.amount,
+                dueAmount: 0,
+                paymentDate: p.paymentDate,
+                paymentStatus: p.status.isNotEmpty ? p.status : 'Paid',
+                paymentMethod: p.paymentMode,
+              ),
+            )
+            .toList();
+      }
+    }
+
+    final creditMap = <String, dynamic>{
+      ...map,
+      ..._asMap(map['account_totals']),
+      ..._asMap(map['all_time']),
+      ..._asMap(map['credit_position']),
+      ..._asMap(detailMap['credit']),
+      ..._asMap(detailMap['summary']),
+      ..._asMap(map['credit']),
+      ..._asMap(map['account']),
+      ..._asMap(map['summary']),
+    };
+
+    final creditLimit = _firstAmount(creditMap, ['credit_limit', 'limit']) ??
+        (selected?.creditLimit ?? 0);
+    final currentBalance = _firstAmount(
+          creditMap,
+          [
+            'current_balance',
+            'balance_due',
+            'total_outstanding',
+            'used_or_outstanding',
+            'outstanding',
+            'total_due',
+          ],
+        ) ??
+        (selected?.currentBalance ?? 0);
+    final overdueAmount =
+        _firstAmount(creditMap, ['overdue_amount', 'overdue']) ??
+            (selected?.overdueAmount ?? 0);
+    final availableCredit =
+        _firstAmount(creditMap, ['available_credit', 'credit_available']) ??
+            (creditLimit > currentBalance ? creditLimit - currentBalance : 0.0);
+
+    final totalOrders = _toInt(
+      _first(creditMap, ['total_orders', 'orders_count']),
+    );
+    final totalOrderValue = _firstAmount(
+          creditMap,
+          ['total_order_value', 'orders_value', 'total_sales', 'lifetime_order_value'],
+        ) ??
+        orders.fold<double>(0, (s, o) => s + o.total);
+    final totalInvoices = _toInt(
+      _first(creditMap, ['total_invoices', 'invoices_count', 'invoice_count']),
+    );
+    final totalPaid = _firstAmount(
+          creditMap,
+          ['total_paid', 'paid_amount', 'collected_to_date', 'total_collected'],
+        ) ??
+        (paymentHistory.isNotEmpty
+            ? paymentHistory.fold<double>(0, (s, p) => s + p.amount)
+            : (totalOrderValue > currentBalance
+                ? totalOrderValue - currentBalance
+                : 0.0));
+    final pendingAmount = _firstAmount(creditMap, _kDuePayKeys) ??
+        pendingPayments.fold<double>(0, (s, p) => s + p.dueAmount);
+    final pendingCount = _toInt(
+      _first(creditMap, [
+        'pending_payments_count',
+        'pending_count',
+        'pending_payment_count',
+      ]),
+    );
+    final creditDuration = _toInt(
+      _first(creditMap, ['credit_duration', 'credit_days', 'credit_duration_days']),
+    );
+    final utilisation = _tryDouble(
+      _first(creditMap, [
+        'credit_utilisation',
+        'utilisation',
+        'utilization',
+        'utilization_percent',
+      ]),
+    );
+
+    final rawPeriodMap = _asMap(map['period']);
+    final periodMap = <String, dynamic>{
+      ..._asMap(map['period_totals']),
+      ..._asMap(map['period_summary']),
+      ..._asMap(map['filtered_totals']),
+      ...rawPeriodMap,
+      ..._asMap(rawPeriodMap['orders']),
+    };
+    final periodOrders = periodMap.isNotEmpty
+        ? _toInt(_first(periodMap, [
+            'orders_in_period',
+            'total_orders',
+            'orders_count',
+            'count',
+          ]))
+        : null;
+    final periodSales = periodMap.isNotEmpty
+        ? _firstAmount(periodMap, ['sales', 'total_sales', 'orders_value', 'amount'])
+        : null;
+    final periodPaid = periodMap.isNotEmpty
+        ? _firstAmount(periodMap, ['paid', 'total_paid', 'paid_amount'])
+        : null;
+    final periodOutstanding = periodMap.isNotEmpty
+        ? _firstAmount(periodMap, [
+            'outstanding',
+            'current_balance',
+            'due_amount',
+            'due',
+          ])
+        : null;
+
+    return SalesmanRetailerOverviewData(
+      mappedRetailers: mapped,
+      selectedRetailer: selected,
+      orders: orders,
+      invoices: invoices,
+      pendingPayments: pendingPayments,
+      paymentHistory: paymentHistory,
+      myCollections: myCollections,
+      visitHistory: visitHistory,
+      creditLimit: creditLimit,
+      currentBalance: currentBalance,
+      overdueAmount: overdueAmount,
+      availableCredit: availableCredit,
+      totalOrders: totalOrders > 0 ? totalOrders : orders.length,
+      totalOrderValue: totalOrderValue,
+      totalInvoices: totalInvoices > 0 ? totalInvoices : invoices.length,
+      totalPaid: totalPaid,
+      pendingAmount: pendingAmount,
+      pendingPaymentsCount:
+          pendingCount > 0 ? pendingCount : pendingPayments.length,
+      creditDurationDays:
+          creditDuration > 0 ? creditDuration : (selected?.creditDuration.toInt() ?? 0),
+      creditUtilisationPct: utilisation,
+      periodOrdersCount: periodOrders,
+      periodSalesAmount: periodSales,
+      periodPaidAmount: periodPaid,
+      periodOutstandingAmount: periodOutstanding,
+      overviewScope: overviewScope,
+      maxPageCount: maxPageCount > 0 ? maxPageCount : 1,
+      sectionPageCounts: sectionPageCounts,
+      sectionMatchedCounts: sectionMatchedCounts,
     );
   }
 }

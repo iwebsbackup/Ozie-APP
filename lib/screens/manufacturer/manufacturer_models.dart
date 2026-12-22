@@ -2,6 +2,8 @@
 /// and `ManufacturerService`).
 library;
 
+import '../../core/config.dart';
+
 int _mfgInt(dynamic v) {
   if (v is int) return v;
   if (v is num) return v.toInt();
@@ -16,6 +18,15 @@ double _mfgDouble(dynamic v) {
 }
 
 String _mfgStr(dynamic v) => v == null ? '' : v.toString().trim();
+
+String? _mfgUrl(dynamic v) {
+  final raw = _mfgStr(v);
+  if (raw.isEmpty || raw.toLowerCase() == 'null') return null;
+  if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+  final origin = Uri.parse(AppConfig.baseUrl).origin;
+  if (raw.startsWith('/')) return '$origin$raw';
+  return '$origin/$raw';
+}
 
 Map<String, dynamic> _mfgMap(dynamic v) =>
     v is Map ? Map<String, dynamic>.from(v) : const <String, dynamic>{};
@@ -165,6 +176,7 @@ class ManufacturerBrandSummary {
   final String colorHex;
   final int distributorStockUnits;
   final double distributorStockValue;
+  final List<ManufacturerBrandCampaign> activeCampaigns;
 
   const ManufacturerBrandSummary({
     required this.name,
@@ -174,11 +186,13 @@ class ManufacturerBrandSummary {
     this.colorHex = '',
     this.distributorStockUnits = 0,
     this.distributorStockValue = 0,
+    this.activeCampaigns = const [],
   });
 
   factory ManufacturerBrandSummary.fromJson(Map<String, dynamic> j) {
     final mfgStock = _mfgMap(j['manufacturer_stock']);
     final distStock = _mfgMap(j['distributor_stock']);
+    final rawCampaigns = j['active_campaigns'] ?? j['campaigns'];
     return ManufacturerBrandSummary(
       name: _mfgStr(_mfgFirst(j, ['name', 'brand', 'brand_name'])),
       inventoryValue: _mfgDouble(
@@ -194,10 +208,57 @@ class ManufacturerBrandSummary {
             mfgStock['units'],
       ),
       colorHex: _mfgStr(j['color']),
-      distributorStockUnits: _mfgInt(distStock['units']),
-      distributorStockValue: _mfgDouble(distStock['value']),
+      distributorStockUnits: _mfgInt(
+        _mfgFirst(j, ['distributor_stock_units']) ?? distStock['units'],
+      ),
+      distributorStockValue: _mfgDouble(
+        _mfgFirst(j, ['distributor_stock_value']) ?? distStock['value'],
+      ),
+      activeCampaigns: rawCampaigns is List
+          ? rawCampaigns
+              .whereType<Map>()
+              .map(
+                (campaign) => ManufacturerBrandCampaign.fromJson(
+                  Map<String, dynamic>.from(campaign),
+                ),
+              )
+              .where(
+                (campaign) =>
+                    campaign.status.isEmpty ||
+                    campaign.status.toLowerCase() == 'active',
+              )
+              .toList()
+          : const [],
     );
   }
+}
+
+class ManufacturerBrandCampaign {
+  final String name;
+  final String status;
+  final String date;
+  final double amount;
+
+  const ManufacturerBrandCampaign({
+    required this.name,
+    this.status = '',
+    this.date = '',
+    this.amount = 0,
+  });
+
+  factory ManufacturerBrandCampaign.fromJson(Map<String, dynamic> json) =>
+      ManufacturerBrandCampaign(
+        name: _mfgStr(
+          _mfgFirst(json, ['campaign_name', 'name', 'title']),
+        ),
+        status: _mfgStr(json['status']),
+        date: _mfgStr(
+          _mfgFirst(json, ['start_date', 'created_at', 'date']),
+        ),
+        amount: _mfgDouble(
+          _mfgFirst(json, ['total_cost', 'amount', 'budget']),
+        ),
+      );
 }
 
 /// Distributor or dispatch order row inside Recent Orders, Orders Register, and Dispatch Queue.
@@ -306,7 +367,16 @@ class ManufacturerDistributorOrder {
         ),
       ),
       city: _mfgStr(j['city']),
-      invoiceUrl: _mfgStr(_mfgFirst(j, ['invoice_url', 'invoice_pdf_url'])),
+      invoiceUrl: _mfgUrl(
+            _mfgFirst(j, [
+              'invoice_url',
+              'invoice_view_url',
+              'view_invoice_url',
+              'invoice_pdf_url',
+              'pdf_url',
+            ]),
+          ) ??
+          '',
       canDispatch: canDispatch,
     );
   }

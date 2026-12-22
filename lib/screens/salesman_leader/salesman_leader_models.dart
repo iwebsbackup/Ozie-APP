@@ -1,3 +1,4 @@
+import '../../core/config.dart';
 import '../distributor/manage/manage_models.dart';
 
 int _toInt(dynamic v) {
@@ -91,6 +92,7 @@ class LeaderTask {
   final DateTime? dueDate;
   final String notes;
   final String createdAt;
+  final Map<String, dynamic> raw;
 
   const LeaderTask({
     required this.id,
@@ -104,6 +106,7 @@ class LeaderTask {
     this.dueDate,
     this.notes = '',
     this.createdAt = '',
+    this.raw = const {},
   });
 
   LeaderTask copyWith({String? status}) => LeaderTask(
@@ -118,6 +121,7 @@ class LeaderTask {
         dueDate: dueDate,
         notes: notes,
         createdAt: createdAt,
+        raw: raw,
       );
 
   factory LeaderTask.fromJson(Map<String, dynamic> j) {
@@ -164,6 +168,7 @@ class LeaderTask {
       ])),
       notes: _toStr(_first(j, ['notes', 'description', 'remarks'])),
       createdAt: _toStr(_first(j, ['created_at', 'assigned_at'])),
+      raw: Map<String, dynamic>.from(j),
     );
   }
 }
@@ -296,9 +301,463 @@ class LeaderDashboardData {
   }
 }
 
-/// Detailed view of a salesman returned by `GET v1/team-leader/salesman-details`.
+String _resolveSalesmanPhotoUrl(dynamic photoUrlRaw, dynamic photoRaw) {
+  final direct = _toStr(photoUrlRaw);
+  if (direct.isNotEmpty) return direct;
+  final raw = _toStr(photoRaw);
+  if (raw.isEmpty) return '';
+  final lower = raw.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://')) return raw;
+  if (lower.startsWith('www.')) return 'https://$raw';
+  final base = Uri.tryParse(AppConfig.baseUrl);
+  if (base == null || !base.hasAuthority) return raw;
+  final rel = raw.startsWith('/') ? raw.substring(1) : raw;
+  final path = rel.contains('/') ? rel : 'uploads/$rel';
+  return '${base.scheme}://${base.authority}/$path';
+}
+
+List<Map<String, dynamic>> _asMapList(dynamic v) {
+  if (v is List) {
+    return v
+        .map((e) => e is Map
+            ? Map<String, dynamic>.from(e)
+            : <String, dynamic>{'value': e})
+        .toList();
+  }
+  if (v is Map && v.isNotEmpty) {
+    return [Map<String, dynamic>.from(v)];
+  }
+  return const [];
+}
+
+class LeaderInfo {
+  final int id;
+  final int userId;
+  final String name;
+  final String photo;
+  final String photoUrl;
+  final String region;
+
+  const LeaderInfo({
+    this.id = 0,
+    this.userId = 0,
+    this.name = '',
+    this.photo = '',
+    this.photoUrl = '',
+    this.region = '',
+  });
+
+  bool get isEmpty => id == 0 && userId == 0 && name.isEmpty && region.isEmpty;
+
+  factory LeaderInfo.fromJson(Map<String, dynamic> j) => LeaderInfo(
+        id: _toInt(j['id']),
+        userId: _toInt(j['user_id']),
+        name: _toStr(j['name']),
+        photo: _toStr(j['photo']),
+        photoUrl: _resolveSalesmanPhotoUrl(j['photo_url'], j['photo']),
+        region: _toStr(j['region']),
+      );
+}
+
+class SalesmanReportProfile {
+  final int id;
+  final int teamLeaderId;
+  final String beatRouteCode;
+  final String routeDays;
+  final int userId;
+  final String salesmanid;
+  final String name;
+  final String address;
+  final String photo;
+  final String photoUrl;
+  final String state;
+  final String city;
+  final String pan;
+  final String gst;
+  final String cc;
+  final String dl;
+  final String postName;
+  final String username;
+  final String email;
+  final String mobile;
+  final String dob;
+  final String status;
+  final String details;
+  final String empStatus;
+  final String notice;
+  final String dateReg;
+
+  const SalesmanReportProfile({
+    this.id = 0,
+    this.teamLeaderId = 0,
+    this.beatRouteCode = '',
+    this.routeDays = '',
+    this.userId = 0,
+    this.salesmanid = '',
+    this.name = '',
+    this.address = '',
+    this.photo = '',
+    this.photoUrl = '',
+    this.state = '',
+    this.city = '',
+    this.pan = '',
+    this.gst = '',
+    this.cc = '',
+    this.dl = '',
+    this.postName = '',
+    this.username = '',
+    this.email = '',
+    this.mobile = '',
+    this.dob = '',
+    this.status = '',
+    this.details = '',
+    this.empStatus = '',
+    this.notice = '',
+    this.dateReg = '',
+  });
+
+  factory SalesmanReportProfile.fromJson(Map<String, dynamic> j) {
+    final photo = _toStr(j['photo']);
+    return SalesmanReportProfile(
+      id: _toInt(j['id'] ?? j['salesman_id']),
+      teamLeaderId: _toInt(j['team_leader_id']),
+      beatRouteCode: _toStr(_first(j, ['beat_route_code', 'beat_route'])),
+      routeDays: _toStr(j['route_days']),
+      userId: _toInt(j['user_id']),
+      salesmanid: _toStr(_first(j, ['salesmanid', 'salesman_code', 'code'])),
+      name: _toStr(_first(j, ['name', 'salesman_name', 'full_name'])),
+      address: _toStr(j['address']),
+      photo: photo,
+      photoUrl: _resolveSalesmanPhotoUrl(j['photo_url'], photo),
+      state: _toStr(j['state']),
+      city: _toStr(j['city']),
+      pan: _toStr(j['pan']),
+      gst: _toStr(j['gst']),
+      cc: _toStr(j['cc']),
+      dl: _toStr(j['dl']),
+      postName: _toStr(_first(j, ['post_name', 'designation'])),
+      username: _toStr(j['username']),
+      email: _toStr(j['email']),
+      mobile: _toStr(_first(j, ['mobile', 'phone', 'contact_number'])),
+      dob: _toStr(j['dob']),
+      status: _toStr(j['status']),
+      details: _toStr(j['details']),
+      empStatus: _toStr(j['emp_status']),
+      notice: _toStr(j['notice']),
+      dateReg: _toStr(_first(j, ['date_reg', 'created_at', 'joined_at'])),
+    );
+  }
+}
+
+class SalesmanReportPeriod {
+  final String from;
+  final String to;
+
+  const SalesmanReportPeriod({this.from = '', this.to = ''});
+
+  bool get isEmpty => from.isEmpty && to.isEmpty;
+
+  factory SalesmanReportPeriod.fromJson(Map<String, dynamic> j) =>
+      SalesmanReportPeriod(
+        from: _toStr(_first(j, ['from', 'date_from'])),
+        to: _toStr(_first(j, ['to', 'date_to'])),
+      );
+}
+
+class SalesmanReportToday {
+  final String date;
+  final int visits;
+  final double collection;
+
+  const SalesmanReportToday({
+    this.date = '',
+    this.visits = 0,
+    this.collection = 0,
+  });
+
+  factory SalesmanReportToday.fromJson(Map<String, dynamic> j) =>
+      SalesmanReportToday(
+        date: _toStr(j['date']),
+        visits: _toInt(_first(j, ['visits', 'visits_count'])),
+        collection: _toDouble(_first(j, ['collection', 'collections'])),
+      );
+}
+
+class SalesmanReportRetailer {
+  final int id;
+  final int userId;
+  final String name;
+  final String shopName;
+  final String mobile;
+  final String status;
+  final String category;
+  final int distributorId;
+
+  const SalesmanReportRetailer({
+    this.id = 0,
+    this.userId = 0,
+    this.name = '',
+    this.shopName = '',
+    this.mobile = '',
+    this.status = '',
+    this.category = '',
+    this.distributorId = 0,
+  });
+
+  factory SalesmanReportRetailer.fromJson(Map<String, dynamic> j) =>
+      SalesmanReportRetailer(
+        id: _toInt(j['id']),
+        userId: _toInt(j['user_id']),
+        name: _toStr(j['name']),
+        shopName: _toStr(j['shop_name']),
+        mobile: _toStr(j['mobile']),
+        status: _toStr(j['status']),
+        category: _toStr(j['category']),
+        distributorId: _toInt(j['distributor_id']),
+      );
+}
+
+class SalesmanReportRetailers {
+  final int count;
+  final List<SalesmanReportRetailer> items;
+
+  const SalesmanReportRetailers({
+    this.count = 0,
+    this.items = const [],
+  });
+
+  factory SalesmanReportRetailers.fromJson(Map<String, dynamic> j) {
+    final raw = j['items'];
+    final items = raw is List
+        ? raw
+            .whereType<Map>()
+            .map((e) =>
+                SalesmanReportRetailer.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <SalesmanReportRetailer>[];
+    return SalesmanReportRetailers(
+      count: j.containsKey('count') ? _toInt(j['count']) : items.length,
+      items: items,
+    );
+  }
+}
+
+class SalesmanReportDistributor {
+  final int id;
+  final int userId;
+  final String name;
+  final String status;
+
+  const SalesmanReportDistributor({
+    this.id = 0,
+    this.userId = 0,
+    this.name = '',
+    this.status = '',
+  });
+
+  factory SalesmanReportDistributor.fromJson(Map<String, dynamic> j) =>
+      SalesmanReportDistributor(
+        id: _toInt(j['id']),
+        userId: _toInt(j['user_id']),
+        name: _toStr(j['name']),
+        status: _toStr(j['status']),
+      );
+}
+
+class SalesmanReportDistributors {
+  final int count;
+  final List<SalesmanReportDistributor> items;
+
+  const SalesmanReportDistributors({
+    this.count = 0,
+    this.items = const [],
+  });
+
+  factory SalesmanReportDistributors.fromJson(Map<String, dynamic> j) {
+    final raw = j['items'];
+    final items = raw is List
+        ? raw
+            .whereType<Map>()
+            .map((e) =>
+                SalesmanReportDistributor.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <SalesmanReportDistributor>[];
+    return SalesmanReportDistributors(
+      count: j.containsKey('count') ? _toInt(j['count']) : items.length,
+      items: items,
+    );
+  }
+}
+
+class SalesmanReportVisits {
+  final List<Map<String, dynamic>> summary;
+  final List<Map<String, dynamic>> items;
+
+  const SalesmanReportVisits({
+    this.summary = const [],
+    this.items = const [],
+  });
+
+  factory SalesmanReportVisits.fromJson(Map<String, dynamic> j) =>
+      SalesmanReportVisits(
+        summary: _asMapList(j['summary']),
+        items: _asMapList(j['items']),
+      );
+}
+
+class SalesmanReportOrder {
+  final int id;
+  final int userId;
+  final double total;
+  final String invoiceStatus;
+  final String paymentStatus;
+  final String createdAt;
+
+  const SalesmanReportOrder({
+    this.id = 0,
+    this.userId = 0,
+    this.total = 0,
+    this.invoiceStatus = '',
+    this.paymentStatus = '',
+    this.createdAt = '',
+  });
+
+  factory SalesmanReportOrder.fromJson(Map<String, dynamic> j) =>
+      SalesmanReportOrder(
+        id: _toInt(j['id']),
+        userId: _toInt(j['user_id']),
+        total: _toDouble(j['total']),
+        invoiceStatus: _toStr(j['invoice_status']),
+        paymentStatus: _toStr(j['payment_status']),
+        createdAt: _toStr(j['created_at']),
+      );
+}
+
+class SalesmanReportOrders {
+  final int count;
+  final double amount;
+  final List<SalesmanReportOrder> items;
+
+  const SalesmanReportOrders({
+    this.count = 0,
+    this.amount = 0,
+    this.items = const [],
+  });
+
+  factory SalesmanReportOrders.fromJson(Map<String, dynamic> j) {
+    final raw = j['items'];
+    final items = raw is List
+        ? raw
+            .whereType<Map>()
+            .map((e) =>
+                SalesmanReportOrder.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <SalesmanReportOrder>[];
+    return SalesmanReportOrders(
+      count: j.containsKey('count') ? _toInt(j['count']) : items.length,
+      amount: _toDouble(j['amount']),
+      items: items,
+    );
+  }
+}
+
+class SalesmanReportRetailerForm {
+  final int id;
+  final String shopName;
+  final String finalStatus;
+  final String averageScore;
+  final String createdAt;
+
+  const SalesmanReportRetailerForm({
+    this.id = 0,
+    this.shopName = '',
+    this.finalStatus = '',
+    this.averageScore = '',
+    this.createdAt = '',
+  });
+
+  factory SalesmanReportRetailerForm.fromJson(Map<String, dynamic> j) =>
+      SalesmanReportRetailerForm(
+        id: _toInt(j['id']),
+        shopName: _toStr(j['shop_name']),
+        finalStatus: _toStr(j['final_status']),
+        averageScore: _toStr(j['average_score']),
+        createdAt: _toStr(j['created_at']),
+      );
+}
+
+class SalesmanReportRetailerForms {
+  final int total;
+  final int pending;
+  final List<SalesmanReportRetailerForm> items;
+
+  const SalesmanReportRetailerForms({
+    this.total = 0,
+    this.pending = 0,
+    this.items = const [],
+  });
+
+  factory SalesmanReportRetailerForms.fromJson(Map<String, dynamic> j) {
+    final raw = j['items'];
+    final items = raw is List
+        ? raw
+            .whereType<Map>()
+            .map((e) => SalesmanReportRetailerForm.fromJson(
+                Map<String, dynamic>.from(e)))
+            .toList()
+        : const <SalesmanReportRetailerForm>[];
+    return SalesmanReportRetailerForms(
+      total: j.containsKey('total') ? _toInt(j['total']) : items.length,
+      pending: _toInt(j['pending']),
+      items: items,
+    );
+  }
+}
+
+class SalesmanReportFilters {
+  final int salesmanId;
+  final int salesmanProfileId;
+  final int salesmanUserId;
+  final String dateFrom;
+  final String dateTo;
+
+  const SalesmanReportFilters({
+    this.salesmanId = 0,
+    this.salesmanProfileId = 0,
+    this.salesmanUserId = 0,
+    this.dateFrom = '',
+    this.dateTo = '',
+  });
+
+  factory SalesmanReportFilters.fromJson(Map<String, dynamic> j) =>
+      SalesmanReportFilters(
+        salesmanId: _toInt(j['salesman_id']),
+        salesmanProfileId: _toInt(j['salesman_profile_id']),
+        salesmanUserId: _toInt(j['salesman_user_id']),
+        dateFrom: _toStr(j['date_from']),
+        dateTo: _toStr(j['date_to']),
+      );
+}
+
+/// Detailed view / report of a salesman returned by `GET v1/team-leader/salesman-details`.
 class LeaderSalesmanDetail {
   final SalesmanItem salesman;
+  final LeaderInfo leader;
+  final int salesmanId;
+  final int salesmanProfileId;
+  final int salesmanUserId;
+  final SalesmanReportProfile profile;
+  final SalesmanReportPeriod period;
+  final SalesmanReportToday today;
+  final SalesmanReportRetailers retailers;
+  final SalesmanReportDistributors distributors;
+  final SalesmanReportVisits visits;
+  final SalesmanReportOrders orders;
+  final SalesmanReportRetailerForms retailerForms;
+  final SalesmanReportFilters filters;
+  final String websiteSource;
+
+  // Legacy / fallback summary fields
   final int totalVisits;
   final int totalOrders;
   final double totalCollections;
@@ -311,6 +770,20 @@ class LeaderSalesmanDetail {
 
   const LeaderSalesmanDetail({
     required this.salesman,
+    this.leader = const LeaderInfo(),
+    this.salesmanId = 0,
+    this.salesmanProfileId = 0,
+    this.salesmanUserId = 0,
+    this.profile = const SalesmanReportProfile(),
+    this.period = const SalesmanReportPeriod(),
+    this.today = const SalesmanReportToday(),
+    this.retailers = const SalesmanReportRetailers(),
+    this.distributors = const SalesmanReportDistributors(),
+    this.visits = const SalesmanReportVisits(),
+    this.orders = const SalesmanReportOrders(),
+    this.retailerForms = const SalesmanReportRetailerForms(),
+    this.filters = const SalesmanReportFilters(),
+    this.websiteSource = '',
     this.totalVisits = 0,
     this.totalOrders = 0,
     this.totalCollections = 0,
@@ -323,10 +796,40 @@ class LeaderSalesmanDetail {
   });
 
   factory LeaderSalesmanDetail.fromJson(Map<String, dynamic> j) {
-    final nested = _asMap(
-      _first(j, ['salesman', 'salesman_details', 'details', 'profile']),
+    final detailMap = _asMap(_first(j, ['detail', 'salesman_details', 'data']));
+    final body = detailMap.isNotEmpty ? detailMap : j;
+
+    final profileMap = _asMap(
+      _first(body, ['profile', 'salesman', 'salesman_profile']) ??
+          _first(j, ['profile', 'salesman', 'salesman_profile']),
     );
-    final src = nested.isNotEmpty ? nested : j;
+    final src = profileMap.isNotEmpty ? profileMap : body;
+
+    final leader = LeaderInfo.fromJson(_asMap(j['leader']));
+    final profile = SalesmanReportProfile.fromJson(src);
+    final period = SalesmanReportPeriod.fromJson(
+      _asMap(body['period'] ?? j['period']),
+    );
+    final today = SalesmanReportToday.fromJson(
+      _asMap(body['today'] ?? j['today']),
+    );
+    final retailers = SalesmanReportRetailers.fromJson(
+      _asMap(body['retailers'] ?? j['retailers']),
+    );
+    final distributors = SalesmanReportDistributors.fromJson(
+      _asMap(body['distributors'] ?? j['distributors']),
+    );
+    final visits = SalesmanReportVisits.fromJson(
+      _asMap(body['visits'] ?? j['visits']),
+    );
+    final orders = SalesmanReportOrders.fromJson(
+      _asMap(body['orders'] ?? j['orders']),
+    );
+    final retailerForms = SalesmanReportRetailerForms.fromJson(
+      _asMap(body['retailer_forms'] ?? j['retailer_forms']),
+    );
+    final filters = SalesmanReportFilters.fromJson(_asMap(j['filters']));
+
     final stats = _asMap(_first(j, ['stats', 'summary', 'overview', 'metrics']));
     final mergedStats = {...src, ...stats};
     final rawTasks = _first(j, ['recent_tasks', 'tasks', 'task_history']);
@@ -337,10 +840,59 @@ class LeaderSalesmanDetail {
             .toList()
         : const <LeaderTask>[];
 
+    final resolvedPhotoUrl = profile.photoUrl.isNotEmpty
+        ? profile.photoUrl
+        : _resolveSalesmanPhotoUrl(src['photo_url'], src['photo']);
+    final baseSalesman = SalesmanItem.fromJson({
+      ...src,
+      if (resolvedPhotoUrl.isNotEmpty && _toStr(src['photo_url']).isEmpty)
+        'photo_url': resolvedPhotoUrl,
+      if (src['assigned_retailers'] == null &&
+          src['total_retailers'] == null &&
+          src['retailers_count'] == null &&
+          retailers.count > 0)
+        'assigned_retailers': retailers.count,
+      if (src['today_visits'] == null &&
+          src['visits_today'] == null &&
+          today.visits > 0)
+        'today_visits': today.visits,
+      if (src['today_collections'] == null &&
+          src['today_collection'] == null &&
+          today.collection > 0)
+        'today_collections': today.collection,
+    });
+
+    final sid = _toInt(j['salesman_id'] ?? filters.salesmanId);
+    final spid = _toInt(j['salesman_profile_id'] ?? filters.salesmanProfileId);
+    final suid = _toInt(j['salesman_user_id'] ?? filters.salesmanUserId);
+
     return LeaderSalesmanDetail(
-      salesman: SalesmanItem.fromJson(src),
-      totalVisits: _toInt(_first(mergedStats, ['total_visits', 'visits_count'])),
-      totalOrders: _toInt(_first(mergedStats, ['total_orders', 'orders_count'])),
+      salesman: baseSalesman,
+      leader: leader,
+      salesmanId: sid > 0 ? sid : baseSalesman.id,
+      salesmanProfileId: spid > 0 ? spid : profile.id,
+      salesmanUserId: suid > 0 ? suid : profile.userId,
+      profile: profile,
+      period: period.isEmpty &&
+              (filters.dateFrom.isNotEmpty || filters.dateTo.isNotEmpty)
+          ? SalesmanReportPeriod(from: filters.dateFrom, to: filters.dateTo)
+          : period,
+      today: today,
+      retailers: retailers,
+      distributors: distributors,
+      visits: visits,
+      orders: orders,
+      retailerForms: retailerForms,
+      filters: filters,
+      websiteSource: _toStr(j['website_source']),
+      totalVisits: _toInt(
+        _first(mergedStats, ['total_visits', 'visits_count']) ??
+            (visits.items.isNotEmpty ? visits.items.length : null),
+      ),
+      totalOrders: _toInt(
+        _first(mergedStats, ['total_orders', 'orders_count']) ??
+            (orders.count > 0 ? orders.count : null),
+      ),
       totalCollections: _toDouble(_first(mergedStats, [
         'total_collections',
         'total_collection',

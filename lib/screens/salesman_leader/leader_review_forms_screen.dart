@@ -6,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
 import '../distributor/core/distributor_cart_models.dart' show formatRupees;
-import '../distributor/distributor_widgets.dart' show StatusPill, kAmber;
+import '../distributor/distributor_widgets.dart'
+    show StatusPill, kAmber, openUrlExternal;
 import '../distributor/manage/manage_widgets.dart';
 import '../distributor/manage/retailer_form_models.dart';
+import '../salesman/salesman_service.dart';
 import 'salesman_leader_service.dart';
 
 typedef LeaderFormsLoader = Future<RetailerFormPage> Function({
@@ -18,8 +20,7 @@ typedef LeaderFormsLoader = Future<RetailerFormPage> Function({
   String status,
 });
 
-/// Review Forms screen for Salesman Leader (approve/reject retailer onboarding
-/// forms submitted by salesmen).
+/// Review Forms screen for Salesman Leader (`GET v1/team-leader/review-forms`).
 class LeaderReviewFormsScreen extends StatefulWidget {
   final RetailerFormPage? initialPage;
   final LeaderFormsLoader? loader;
@@ -43,7 +44,7 @@ class _LeaderReviewFormsScreenState extends State<LeaderReviewFormsScreen> {
   RetailerFormPage? _page;
   bool _loading = true;
   String? _error;
-  String _status = 'pending';
+  String _status = 'all';
 
   @override
   void initState() {
@@ -73,7 +74,7 @@ class _LeaderReviewFormsScreenState extends State<LeaderReviewFormsScreen> {
     try {
       final res = await (widget.loader ?? SalesmanLeaderService.getReviewForms)(
         page: 1,
-        limit: 25,
+        limit: 50,
         search: _searchCtrl.text.trim(),
         status: _status == 'all' ? '' : _status,
       );
@@ -85,7 +86,7 @@ class _LeaderReviewFormsScreenState extends State<LeaderReviewFormsScreen> {
       });
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.statusCode == 404 || e.statusCode == 501) {
+      if (SalesmanService.isFallbackServerError(e)) {
         setState(() {
           _page = const RetailerFormPage();
           _loading = false;
@@ -121,14 +122,28 @@ class _LeaderReviewFormsScreenState extends State<LeaderReviewFormsScreen> {
     }
   }
 
+  static String _effectiveStatus(RetailerForm f) =>
+      (f.tlStatus.isNotEmpty ? f.tlStatus : f.finalStatus).toLowerCase().trim();
+
+  static bool _isReviewed(RetailerForm f) {
+    final s = _effectiveStatus(f);
+    return s == 'reviewed' || s == 'approved' || s == 'rejected';
+  }
+
+  static bool _isPending(RetailerForm f) => !_isReviewed(f);
+
   static Color _statusColor(String s) {
-    switch (s.toLowerCase()) {
+    switch (s.toLowerCase().trim()) {
+      case 'reviewed':
       case 'approved':
         return AppColors.successText;
       case 'rejected':
         return AppColors.dangerText;
       case 'draft':
         return AppColors.muted;
+      case 'under_review':
+        return AppColors.blue;
+      case 'pending':
       default:
         return kAmber;
     }
@@ -154,12 +169,18 @@ class _LeaderReviewFormsScreenState extends State<LeaderReviewFormsScreen> {
   @override
   Widget build(BuildContext context) {
     final forms = _page?.forms ?? const <RetailerForm>[];
-    final filtered = _status == 'all'
-        ? forms
-        : forms.where((f) {
-            final st = f.tlStatus.isNotEmpty ? f.tlStatus : f.finalStatus;
-            return st.toLowerCase() == _status;
-          }).toList();
+    final filtered = switch (_status) {
+      'reviewed' => forms.where(_isReviewed).toList(),
+      'pending' => forms.where(_isPending).toList(),
+      _ => forms,
+    };
+
+    final totalCount =
+        (_page?.total ?? 0) > 0 ? _page!.total : forms.length;
+    final reviewedCount =
+        _page?.reviewedCount ?? forms.where(_isReviewed).length;
+    final pendingCount =
+        _page?.pendingCount ?? forms.where(_isPending).length;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -246,20 +267,43 @@ class _LeaderReviewFormsScreenState extends State<LeaderReviewFormsScreen> {
                       24 + MediaQuery.paddingOf(context).bottom,
                     ),
                     children: [
+                      Row(
+                        children: [
+                          _SummaryBox(
+                            label: 'All',
+                            value: '$totalCount',
+                            color: AppColors.blue,
+                          ),
+                          const SizedBox(width: 8),
+                          _SummaryBox(
+                            label: 'Reviewed',
+                            value: '$reviewedCount',
+                            color: AppColors.successText,
+                          ),
+                          const SizedBox(width: 8),
+                          _SummaryBox(
+                            label: 'Pending',
+                            value: '$pendingCount',
+                            color: kAmber,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: [
                             for (final opt in const [
-                              ('pending', 'Pending'),
-                              ('all', 'All'),
-                              ('approved', 'Approved'),
-                              ('rejected', 'Rejected'),
+                              ('all', 'All', AppColors.blue),
+                              ('reviewed', 'Reviewed', AppColors.successText),
+                              ('pending', 'Pending', kAmber),
                             ]) ...[
                               _StatusChip(
                                 label: opt.$2,
+                                color: opt.$3,
                                 selected: _status == opt.$1,
                                 onTap: () {
+                                  if (_status == opt.$1) return;
                                   setState(() => _status = opt.$1);
                                   _load();
                                 },
@@ -296,16 +340,8 @@ class _LeaderReviewFormsScreenState extends State<LeaderReviewFormsScreen> {
                         for (final f in filtered) ...[
                           _FormCard(
                             form: f,
-                            statusColor: _statusColor(
-                              f.tlStatus.isNotEmpty
-                                  ? f.tlStatus
-                                  : f.finalStatus,
-                            ),
-                            statusLabel: _statusLabel(
-                              f.tlStatus.isNotEmpty
-                                  ? f.tlStatus
-                                  : f.finalStatus,
-                            ),
+                            statusColor: _statusColor(_effectiveStatus(f)),
+                            statusLabel: _statusLabel(_effectiveStatus(f)),
                             onTap: () => _openFormDetail(f),
                           ),
                           const SizedBox(height: 12),
@@ -317,13 +353,62 @@ class _LeaderReviewFormsScreenState extends State<LeaderReviewFormsScreen> {
   }
 }
 
+class _SummaryBox extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _SummaryBox({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _StatusChip extends StatelessWidget {
   final String label;
+  final Color color;
   final bool selected;
   final VoidCallback onTap;
 
   const _StatusChip({
     required this.label,
+    required this.color,
     required this.selected,
     required this.onTap,
   });
@@ -336,19 +421,33 @@ class _StatusChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? AppColors.blue : AppColors.card,
+          color: selected ? color : color.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: selected ? AppColors.blue : AppColors.border,
+            color: selected ? color : color.withValues(alpha: 0.35),
           ),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : AppColors.text,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: selected ? Colors.white : color,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : color,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -414,9 +513,29 @@ class _FormCard extends StatelessWidget {
               if (form.outletType.isNotEmpty) _Badge(form.outletType),
               if (form.averageScore.isNotEmpty)
                 _Badge('Score ${form.averageScore}'),
+              if (form.tlCategory.isNotEmpty)
+                _Badge('Cat ${form.tlCategory}'),
               if (form.tlCreditLimit > 0)
                 _Badge('Credit ${formatRupees(form.tlCreditLimit)}'),
+              if (form.createdAt.isNotEmpty)
+                _Badge(formatDate(form.createdAt)),
             ],
+          ),
+          const SizedBox(height: 10),
+          const Divider(height: 1, color: AppColors.border),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              onPressed: onTap,
+              icon: const Icon(Icons.visibility_outlined, size: 16),
+              label: const Text('View Details'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.blue,
+                side: const BorderSide(color: AppColors.border),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
           ),
         ],
       ),
@@ -457,6 +576,61 @@ class _ReviewFormSheet extends StatefulWidget {
 }
 
 class _ReviewFormSheetState extends State<_ReviewFormSheet> {
+  static const _handledKeys = {
+    'id',
+    'shop_name',
+    'license_vendor_name',
+    'license_retailer_name',
+    'vendor_name',
+    'license_number',
+    'contact_number',
+    'mobile',
+    'alternate_contact_number',
+    'email',
+    'full_address',
+    'exact_location',
+    'city',
+    'state',
+    'pincode',
+    'outlet_type',
+    'gps_coordinates',
+    'most_selling_brands',
+    'category_preference',
+    'avg_monthly_purchase_cases',
+    'our_brand_availability',
+    'out_of_stock_frequency',
+    'stock_holding_capacity',
+    'purchasing_capacity',
+    'payment_behavior',
+    'our_brand_visibility',
+    'support_towards_brand',
+    'total_score',
+    'average_score',
+    'tl_review_status',
+    'review_status',
+    'tl_category',
+    'tl_suggested_credit_limit',
+    'tl_suggested_credit_duration',
+    'tl_comments',
+    'tl_reviewed_at',
+    'distributor_status',
+    'distributor_final_category',
+    'distributor_credit_limit',
+    'distributor_credit_duration',
+    'distributor_comments',
+    'distributor_approved_at',
+    'final_status',
+    'status',
+    'created_at',
+    'submitted_at',
+    'date_created',
+    'salesman_name',
+    'license_photo',
+    'license_photo_url',
+    'shop_photos',
+    'shop_photo_urls',
+  };
+
   late String _category =
       widget.form.tlCategory.isNotEmpty ? widget.form.tlCategory : 'B';
   late final TextEditingController _creditCtrl = TextEditingController(
@@ -504,21 +678,152 @@ class _ReviewFormSheetState extends State<_ReviewFormSheet> {
     }
   }
 
+  Widget _sectionHeading(String text) => Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 6),
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.4,
+            color: AppColors.muted,
+          ),
+        ),
+      );
+
+  String _n(int v) => v > 0 ? '$v' : '';
+  String _money(double v) => v > 0 ? formatRupees(v) : '';
+  String _days(int v) => v > 0 ? '$v days' : '';
+
+  String _keyLabel(String raw) => raw
+      .split('_')
+      .where((w) => w.isNotEmpty)
+      .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+      .join(' ');
+
   @override
   Widget build(BuildContext context) {
     final f = widget.form;
+    final extraEntries = f.raw.entries.where((e) {
+      if (_handledKeys.contains(e.key)) return false;
+      final v = e.value;
+      if (v == null || v is Map || v is List) return false;
+      return '$v'.trim().isNotEmpty;
+    }).toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _sectionHeading('SHOP & CONTACT DETAILS'),
+        if (f.id > 0) InfoRow('Form ID', '#${f.id}'),
+        InfoRow('Shop name', f.shopName),
         InfoRow('Owner / vendor', f.vendorName),
+        InfoRow('License number', f.licenseNumber),
         InfoRow('Mobile', f.contact),
+        InfoRow('Alternate mobile', f.altContact),
+        InfoRow('Email', f.email),
         InfoRow('Outlet type', f.outletType),
         InfoRow('Address', f.address),
         InfoRow('City', f.city),
         InfoRow('State', f.state),
         InfoRow('Pincode', f.pincode),
+        InfoRow('GPS coordinates', f.gps),
         InfoRow('Submitted by', f.salesmanName),
-        InfoRow('Average score', f.averageScore, bold: true),
+        InfoRow('Submitted at', f.createdAt),
+        if (f.brands.isNotEmpty ||
+            f.categories.isNotEmpty ||
+            f.avgMonthlyCases > 0 ||
+            f.ourBrandAvailability.isNotEmpty ||
+            f.outOfStock.isNotEmpty) ...[
+          _sectionHeading('BUSINESS & BRAND SURVEY'),
+          InfoRow('Most selling brands', f.brands.join(', ')),
+          InfoRow('Category preference', f.categories.join(', ')),
+          InfoRow('Monthly purchase (cases)', _n(f.avgMonthlyCases)),
+          InfoRow('Our brand availability', f.ourBrandAvailability),
+          InfoRow('Out of stock frequency', f.outOfStock),
+        ],
+        if (f.stockHolding > 0 ||
+            f.purchasing > 0 ||
+            f.paymentBehavior > 0 ||
+            f.visibility > 0 ||
+            f.support > 0 ||
+            f.totalScore > 0 ||
+            f.averageScore.isNotEmpty) ...[
+          _sectionHeading('EVALUATION SCORES'),
+          InfoRow('Stock holding', _n(f.stockHolding)),
+          InfoRow('Purchasing capacity', _n(f.purchasing)),
+          InfoRow('Payment behavior', _n(f.paymentBehavior)),
+          InfoRow('Brand visibility', _n(f.visibility)),
+          InfoRow('Brand support', _n(f.support)),
+          InfoRow('Total score', _n(f.totalScore)),
+          InfoRow('Average score', f.averageScore, bold: true),
+        ],
+        if (f.tlStatus.isNotEmpty ||
+            f.tlCategory.isNotEmpty ||
+            f.tlCreditLimit > 0 ||
+            f.tlCreditDays > 0 ||
+            f.tlComments.isNotEmpty ||
+            f.tlReviewedAt.isNotEmpty) ...[
+          _sectionHeading('TEAM LEADER STATUS'),
+          InfoRow(
+            'TL review status',
+            _LeaderReviewFormsScreenState._statusLabel(f.tlStatus),
+            color: _LeaderReviewFormsScreenState._statusColor(f.tlStatus),
+            bold: true,
+          ),
+          InfoRow('TL category', f.tlCategory),
+          InfoRow('TL credit limit', _money(f.tlCreditLimit)),
+          InfoRow('TL credit days', _days(f.tlCreditDays)),
+          InfoRow('TL comments', f.tlComments),
+          InfoRow('TL reviewed at', f.tlReviewedAt),
+        ],
+        if (f.distStatus.isNotEmpty ||
+            f.distCategory.isNotEmpty ||
+            f.distCreditLimit > 0 ||
+            f.distCreditDays > 0 ||
+            f.distComments.isNotEmpty ||
+            f.distApprovedAt.isNotEmpty ||
+            f.finalStatus.isNotEmpty) ...[
+          _sectionHeading('DISTRIBUTOR & FINAL STATUS'),
+          InfoRow('Distributor status', f.distStatus),
+          InfoRow('Distributor category', f.distCategory),
+          InfoRow('Distributor credit limit', _money(f.distCreditLimit)),
+          InfoRow('Distributor credit days', _days(f.distCreditDays)),
+          InfoRow('Distributor comments', f.distComments),
+          InfoRow('Distributor approved at', f.distApprovedAt),
+          InfoRow(
+            'Final status',
+            _LeaderReviewFormsScreenState._statusLabel(f.finalStatus),
+            color: _LeaderReviewFormsScreenState._statusColor(f.finalStatus),
+            bold: true,
+          ),
+        ],
+        if (extraEntries.isNotEmpty) ...[
+          _sectionHeading('ADDITIONAL DETAILS'),
+          for (final e in extraEntries)
+            InfoRow(_keyLabel(e.key), '${e.value}'.trim()),
+        ],
+        if (f.licensePhotoUrl.isNotEmpty || f.shopPhotoUrls.isNotEmpty) ...[
+          _sectionHeading('PHOTOS'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (f.licensePhotoUrl.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: () => openUrlExternal(context, f.licensePhotoUrl),
+                  icon: const Icon(Icons.badge_outlined, size: 16),
+                  label: const Text('License photo'),
+                ),
+              for (var i = 0; i < f.shopPhotoUrls.length; i++)
+                OutlinedButton.icon(
+                  onPressed: () => openUrlExternal(context, f.shopPhotoUrls[i]),
+                  icon: const Icon(Icons.photo_outlined, size: 16),
+                  label: Text('Shop photo ${i + 1}'),
+                ),
+            ],
+          ),
+        ],
         const Divider(height: 24, color: AppColors.border),
         const Text(
           'TEAM LEADER REVIEW',

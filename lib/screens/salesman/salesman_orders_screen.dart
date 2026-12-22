@@ -149,6 +149,10 @@ class _SalesmanOrdersScreenState extends State<SalesmanOrdersScreen> {
         showStatus(context, e.message, error: true);
         return;
       }
+      if (SalesmanService.isFallbackServerError(e) && _orders.isEmpty) {
+        setState(() => _applyFirstPage(const SalesmanOrdersPage()));
+        return;
+      }
       setState(() {
         _loading = false;
         _error = e.message;

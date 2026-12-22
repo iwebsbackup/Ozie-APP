@@ -115,6 +115,7 @@ class _SalesmanShellState extends State<SalesmanShell>
       MaterialPageRoute<void>(
         builder: (_) => const NotificationsScreen(
           route: SalesmanService.notificationsRoute,
+          fetchNotifications: SalesmanService.getNotifications,
         ),
       ),
     );

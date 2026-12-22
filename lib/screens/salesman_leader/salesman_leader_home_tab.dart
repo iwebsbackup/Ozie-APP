@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';
-import '../../core/location_tracker.dart';
 import '../../core/models.dart';
 import '../../widgets/app_widgets.dart';
 import '../orderbox_screen.dart';
@@ -14,11 +13,10 @@ import 'salesman_leader_models.dart';
 import 'salesman_leader_service.dart';
 
 /// Salesman Leader Home Tab:
-///   1. Location prompt banner (when location tracking is off)
-///   2. 6-card Quick Action grid (Live Track, Salesmen, Assign Tasks, DSR Visit,
+///   1. 6-card Quick Action grid (Live Track, Salesmen, Assign Tasks, DSR Visit,
 ///      Task History, Review Forms)
-///   3. Today's Overview (Visits, Orders, Collection)
-///   4. AI Voice Ordering banner
+///   2. Today's Overview (Visits, Orders, Collection)
+///   3. AI Voice Ordering banner
 class SalesmanLeaderHomeTab extends StatefulWidget {
   final Session session;
   final VoidCallback onOpenDsr;
@@ -43,7 +41,6 @@ class SalesmanLeaderHomeTab extends StatefulWidget {
 
 class SalesmanLeaderHomeTabState extends State<SalesmanLeaderHomeTab> {
   LeaderDashboardData? _dashboard;
-  bool _locationDismissed = false;
   String? _error;
 
   @override
@@ -74,8 +71,17 @@ class SalesmanLeaderHomeTabState extends State<SalesmanLeaderHomeTab> {
     } on ApiException catch (e) {
       if (!mounted) return;
       // Keep the dashboard visible with defaults if leader endpoints are not
-      // yet enabled on the server; surface only unexpected errors.
-      if (e.statusCode != 404 && e.statusCode != 501 && _dashboard == null) {
+      // yet enabled or return a server error; surface only client/network errors.
+      final code = e.statusCode;
+      final isServerOrUnavailable = code == 403 ||
+          code == 404 ||
+          code == 500 ||
+          code == 501 ||
+          code == 502 ||
+          code == 503 ||
+          e.message == 'Unexpected server response.' ||
+          e.message.toLowerCase().contains('server error');
+      if (!isServerOrUnavailable && _dashboard == null) {
         setState(() => _error = e.message);
       }
     } catch (_) {
@@ -87,16 +93,6 @@ class SalesmanLeaderHomeTabState extends State<SalesmanLeaderHomeTab> {
 
   void _push(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-
-  Future<void> _enableLocation() async {
-    final missing = await LocationTracker.goOnline(context);
-    if (!mounted) return;
-    if (missing != null && missing.isNotEmpty) {
-      showStatus(context, missing, error: true);
-    } else {
-      await LocationTracker.resume();
-    }
-  }
 
   void _openVoiceOrder() {
     if (widget.onOpenVoiceOrder != null) {
@@ -188,34 +184,23 @@ class SalesmanLeaderHomeTabState extends State<SalesmanLeaderHomeTab> {
     final d = _dashboard ?? const LeaderDashboardData();
     final actions = _actions(d.pendingFormsCount);
 
-    return Column(
-      children: [
-        _LocationBanner(
-          dismissed: _locationDismissed,
-          onEnable: _enableLocation,
-          onDismiss: () => setState(() => _locationDismissed = true),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => _load(silent: true),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(pad, 14, pad, 24 + kBottomNavSpace),
-              children: [
-                if (_error != null && _dashboard == null) ...[
-                  _errorBanner(_error!),
-                  SizedBox(height: context.fit(12)),
-                ],
-                _quickActionsGrid(actions),
-                SizedBox(height: context.fit(16)),
-                _todayOverview(d.todayOverview),
-                SizedBox(height: context.fit(14)),
-                _aiVoiceBanner(),
-              ],
-            ),
-          ),
-        ),
-      ],
+    return RefreshIndicator(
+      onRefresh: () => _load(silent: true),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(pad, 14, pad, 24 + kBottomNavSpace),
+        children: [
+          if (_error != null && _dashboard == null) ...[
+            _errorBanner(_error!),
+            SizedBox(height: context.fit(12)),
+          ],
+          _quickActionsGrid(actions),
+          SizedBox(height: context.fit(16)),
+          _todayOverview(d.todayOverview),
+          SizedBox(height: context.fit(14)),
+          _aiVoiceBanner(),
+        ],
+      ),
     );
   }
 
@@ -554,89 +539,6 @@ class SalesmanLeaderHomeTabState extends State<SalesmanLeaderHomeTab> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _LocationBanner extends StatelessWidget {
-  final bool dismissed;
-  final VoidCallback onEnable;
-  final VoidCallback onDismiss;
-
-  const _LocationBanner({
-    required this.dismissed,
-    required this.onEnable,
-    required this.onDismiss,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (dismissed) return const SizedBox.shrink();
-    return ValueListenableBuilder<TrackState>(
-      valueListenable: LocationTracker.state,
-      builder: (context, st, _) {
-        if (st == TrackState.on) return const SizedBox.shrink();
-        return Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: const BoxDecoration(
-            color: Color(0xFFFEF7E6),
-            border: Border(
-              bottom: BorderSide(color: Color(0xFFF3E2B8)),
-            ),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.location_off_outlined,
-                size: 18,
-                color: Color(0xFF9A6B16),
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Turn on location',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF78520F),
-                  ),
-                ),
-              ),
-              SizedBox(
-                height: 32,
-                child: FilledButton(
-                  onPressed: onEnable,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.blue,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  child: const Text(
-                    'Enable',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: onDismiss,
-                child: const Padding(
-                  padding: EdgeInsets.all(6),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 18,
-                    color: Color(0xFF9A6B16),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

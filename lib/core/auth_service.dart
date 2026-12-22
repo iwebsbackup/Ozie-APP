@@ -30,6 +30,7 @@ class AuthService {
     }
     await _api.saveToken(token);
     final session = Session.fromData(data);
+    await _api.saveSession(session.toJson());
     DebugLog.log(
       'logged in id=${session.user.id} type=${session.user.userType} next=${session.nextScreen}',
       tag: 'AUTH',
@@ -134,11 +135,22 @@ class AuthService {
     );
     unawaited(PushService.register());
     final session = Session.fromData(_dataOf(res));
+    await _api.saveSession(session.toJson());
     DebugLog.log(
       'me() id=${session.user.id} type=${session.user.userType} next=${session.nextScreen}',
       tag: 'AUTH',
     );
     return session;
+  }
+
+  static Future<Session?> loadCachedSession() async {
+    final data = await _api.loadSession();
+    if (data == null || data['user'] is! Map) return null;
+    try {
+      return Session.fromData(data);
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<void> logout() async {

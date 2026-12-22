@@ -152,6 +152,10 @@ class _SalesmanCollectionsScreenState extends State<SalesmanCollectionsScreen> {
         showStatus(context, e.message, error: true);
         return;
       }
+      if (SalesmanService.isFallbackServerError(e) && _items.isEmpty) {
+        setState(() => _applyFirstPage(const SalesmanCollectionsPage()));
+        return;
+      }
       setState(() {
         _loading = false;
         _error = e.message;

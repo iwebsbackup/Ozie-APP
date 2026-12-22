@@ -1,8 +1,10 @@
 import '../../core/api_client.dart';
+import '../../core/retailer_service.dart';
 import '../distributor/core/distributor_models.dart';
 import '../distributor/manage/manage_models.dart';
 import '../distributor/manage/retailer_form_models.dart';
 import '../salesman/salesman_models.dart';
+import '../salesman/salesman_service.dart';
 import 'salesman_leader_models.dart';
 
 /// API client for the Salesman Leader (`sales_team_leader`) dashboard.
@@ -16,11 +18,14 @@ class SalesmanLeaderService {
   static final ApiClient _api = ApiClient.instance;
 
   static const String notificationsRoute = 'v1/salesman/notifications';
+  static const String dashboardRoute = 'v1/team-leader/dashboard';
   static const String assignTasksRoute = 'v1/team-leader/assign-tasks';
   static const String updateTaskStatusRoute = 'v1/team-leader/tasks/status';
   static const String taskHistoryRoute = 'v1/team-leader/task-history';
+  static const String manageSalesmenRoute = 'v1/team-leader/manage-salesmen';
   static const String salesmanPageRoute = 'v1/team-leader/salesman-page';
   static const String salesmanDetailsRoute = 'v1/team-leader/salesman-details';
+  static const String reviewFormsRoute = 'v1/team-leader/review-forms';
   static const String vendorReviewRoute = 'v1/team-leader/vendor-review';
 
   static Map<String, dynamic> _dataMap(Map<String, dynamic> res) {
@@ -33,6 +38,7 @@ class SalesmanLeaderService {
   static Future<Map<String, dynamic>> _getFirst(
     List<String> routes, {
     Map<String, dynamic>? query,
+    bool continueOnServerError = false,
   }) async {
     ApiException? lastErr;
     for (final route in routes) {
@@ -40,7 +46,10 @@ class SalesmanLeaderService {
         return await _api.get(route, query: query);
       } on ApiException catch (e) {
         lastErr = e;
-        if (e.statusCode == 404 || e.statusCode == 501 || e.statusCode == 403) {
+        if (e.statusCode == 404 ||
+            e.statusCode == 501 ||
+            e.statusCode == 403 ||
+            (continueOnServerError && SalesmanService.isFallbackServerError(e))) {
           continue;
         }
         rethrow;
@@ -68,13 +77,7 @@ class SalesmanLeaderService {
     throw lastErr ?? ApiException('Service unavailable.');
   }
 
-  /// GET v1/leader/dashboard (fallbacks: v1/sales-team-leader/dashboard, v1/salesman/dashboard)
-  static Future<LeaderDashboardData> getDashboard() async {
-    final res = await _getFirst(const [
-      'v1/leader/dashboard',
-      'v1/sales-team-leader/dashboard',
-      'v1/salesman/dashboard',
-    ]);
+  static LeaderDashboardData _parseDashboardResponse(Map<String, dynamic> res) {
     final map = _dataMap(res);
     final nested = map['dashboard'];
     if (nested is Map) {
@@ -83,18 +86,155 @@ class SalesmanLeaderService {
     return LeaderDashboardData.fromJson(map);
   }
 
+  static bool _isPendingReviewForm(RetailerForm f) {
+    final s = (f.tlStatus.isNotEmpty ? f.tlStatus : f.finalStatus)
+        .toLowerCase()
+        .trim();
+    return s != 'reviewed' && s != 'approved' && s != 'rejected';
+  }
+
+  /// GET v1/team-leader/dashboard (fallbacks: v1/leader/dashboard,
+  /// v1/sales-team-leader/dashboard, v1/salesman/dashboard), and when
+  /// dashboard endpoints fail with 404/500/501, builds a fallback summary
+  /// from the working team-leader endpoints.
+  static Future<LeaderDashboardData> getDashboard({
+    Future<Map<String, dynamic>> Function()? fetchDashboard,
+    Future<SalesmanPage> Function()? fetchSalesmen,
+    Future<RetailerFormPage> Function()? fetchReviewForms,
+    Future<LeaderTaskPage> Function()? fetchTasks,
+    Future<int> Function()? fetchUnreadNotifications,
+  }) async {
+    ApiException? lastErr;
+    if (fetchDashboard != null) {
+      try {
+        return _parseDashboardResponse(await fetchDashboard());
+      } on ApiException catch (e) {
+        if (!SalesmanService.isFallbackServerError(e)) rethrow;
+        lastErr = e;
+      }
+    } else {
+      for (final route in const [
+        dashboardRoute,
+        'v1/leader/dashboard',
+        'v1/sales-team-leader/dashboard',
+        'v1/salesman/dashboard',
+      ]) {
+        try {
+          return _parseDashboardResponse(await _api.get(route));
+        } on ApiException catch (e) {
+          lastErr = e;
+          if (SalesmanService.isFallbackServerError(e)) continue;
+          rethrow;
+        }
+      }
+    }
+
+    final fallback = await _buildDashboardFallback(
+      fetchSalesmen: fetchSalesmen,
+      fetchReviewForms: fetchReviewForms,
+      fetchTasks: fetchTasks,
+      fetchUnreadNotifications: fetchUnreadNotifications,
+    );
+    if (fallback != null) return fallback;
+    throw lastErr ?? ApiException('Service unavailable.');
+  }
+
+  static Future<LeaderDashboardData?> _buildDashboardFallback({
+    Future<SalesmanPage> Function()? fetchSalesmen,
+    Future<RetailerFormPage> Function()? fetchReviewForms,
+    Future<LeaderTaskPage> Function()? fetchTasks,
+    Future<int> Function()? fetchUnreadNotifications,
+  }) async {
+    var anySucceeded = false;
+    SalesmanPage? salesmenPage;
+    RetailerFormPage? formsPage;
+    LeaderTaskPage? tasksPage;
+    var unreadNotifications = 0;
+
+    await Future.wait([
+      () async {
+        try {
+          salesmenPage =
+              await (fetchSalesmen ?? () => getSalesmen(page: 1, limit: 100))();
+          anySucceeded = true;
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          formsPage = await (fetchReviewForms ??
+              () => getReviewForms(page: 1, limit: 50))();
+          anySucceeded = true;
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          tasksPage =
+              await (fetchTasks ?? () => getTasks(page: 1, limit: 20))();
+          anySucceeded = true;
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          if (fetchUnreadNotifications != null) {
+            unreadNotifications = await fetchUnreadNotifications();
+          } else {
+            final res = await _api.get(
+              notificationsRoute,
+              query: const {'page': 1, 'limit': 20},
+            );
+            unreadNotifications =
+                RetailerService.parseNotifications(res).unreadCount;
+          }
+          anySucceeded = true;
+        } catch (_) {}
+      }(),
+    ]);
+
+    if (!anySucceeded) return null;
+
+    final items = salesmenPage?.items ?? const <SalesmanItem>[];
+    var visitsCount = 0;
+    var collectionAmount = 0.0;
+    for (final s in items) {
+      visitsCount += s.todayVisits;
+      collectionAmount += s.todayCollections;
+    }
+    final activeSalesmenCount =
+        salesmenPage?.active ?? items.where((e) => e.isActive).length;
+    final pendingFormsCount = formsPage?.pendingCount ??
+        (formsPage?.forms.where(_isPendingReviewForm).length ?? 0);
+    final totalTasksCount = tasksPage == null
+        ? 0
+        : (tasksPage!.total > 0 ? tasksPage!.total : tasksPage!.tasks.length);
+
+    return LeaderDashboardData(
+      todayOverview: LeaderTodayOverview(
+        visitsCount: visitsCount,
+        ordersCount: 0,
+        collectionAmount: collectionAmount,
+      ),
+      pendingFormsCount: pendingFormsCount,
+      unreadNotifications: unreadNotifications,
+      activeSalesmenCount: activeSalesmenCount,
+      totalTasksCount: totalTasksCount,
+    );
+  }
+
   /// Live tracking salesmen list (`GET v1/leader/salesmen`).
   static Future<SalesmanListResult> getLiveSalesmen() async {
-    final res = await _getFirst(const [
-      'v1/leader/salesmen',
-      'v1/sales-team-leader/salesmen',
-      'v1/distributor/salesmen',
-    ]);
+    final res = await _getFirst(
+      const [
+        'v1/leader/salesmen',
+        'v1/sales-team-leader/salesmen',
+        'v1/distributor/salesmen',
+      ],
+      continueOnServerError: true,
+    );
     return SalesmanListResult.fromJson(_dataMap(res));
   }
 
-  /// Paginated salesmen list for the Salesman Details tab
-  /// (`GET v1/team-leader/salesman-page`, with fallbacks).
+  /// Paginated salesmen list for the Salesman Leader "Salesmen" screen
+  /// (`GET v1/team-leader/manage-salesmen`, with fallbacks).
   static Future<SalesmanPage> getSalesmen({
     int page = 1,
     int limit = 20,
@@ -110,12 +250,14 @@ class SalesmanLeaderService {
     };
     final res = await _getFirst(
       const [
+        manageSalesmenRoute,
         salesmanPageRoute,
         'v1/leader/salesmen',
         'v1/sales-team-leader/salesmen',
         'v1/distributor/salesmen',
       ],
       query: query,
+      continueOnServerError: true,
     );
     if (res['data'] is List) {
       return SalesmanPage.fromJson({'salesmen': res['data']});
@@ -123,8 +265,19 @@ class SalesmanLeaderService {
     return SalesmanPage.fromJson(_dataMap(res));
   }
 
-  /// Salesman details (`GET v1/team-leader/salesman-details&salesman_id=<id>`).
-  static Future<LeaderSalesmanDetail> getSalesmanDetails(int salesmanId) async {
+  /// Salesman details (`GET v1/team-leader/salesman-details&salesman_id=<id>&date_from=<yyyy-MM-dd>&date_to=<yyyy-MM-dd>`).
+  static Future<LeaderSalesmanDetail> getSalesmanDetails(
+    int salesmanId, {
+    String? dateFrom,
+    String? dateTo,
+  }) async {
+    final query = <String, dynamic>{
+      'salesman_id': salesmanId,
+      if (dateFrom != null && dateFrom.trim().isNotEmpty)
+        'date_from': dateFrom.trim(),
+      if (dateTo != null && dateTo.trim().isNotEmpty)
+        'date_to': dateTo.trim(),
+    };
     final res = await _getFirst(
       const [
         salesmanDetailsRoute,
@@ -134,12 +287,13 @@ class SalesmanLeaderService {
         'v1/sales-team-leader/salesmen',
         'v1/distributor/salesmen',
       ],
-      query: {'salesman_id': salesmanId},
+      query: query,
+      continueOnServerError: true,
     );
     return LeaderSalesmanDetail.fromJson(_dataMap(res));
   }
 
-  /// Create or update salesman (`POST v1/leader/salesman`).
+  /// Create or update salesman (`POST v1/team-leader/manage-salesmen`).
   static Future<String> saveSalesman({
     int? salesmanId,
     required String name,
@@ -176,6 +330,7 @@ class SalesmanLeaderService {
     };
     final res = await _postFirst(
       [
+        manageSalesmenRoute,
         'v1/leader/salesman',
         if (isUpdate) 'v1/distributor/salesmen',
       ],
@@ -207,6 +362,7 @@ class SalesmanLeaderService {
         'limit': limit,
         if (salesmanId != null && salesmanId > 0) 'salesman_id': salesmanId,
       },
+      continueOnServerError: true,
     );
     final list = SalesmanAddressPage.fromJson(_dataMap(res)).addresses;
     if (list.isNotEmpty) return list;
@@ -240,6 +396,7 @@ class SalesmanLeaderService {
         'v1/salesman/tasks',
       ],
       query: query,
+      continueOnServerError: true,
     );
     final rawData = res['data'];
     if (rawData is List) {
@@ -393,7 +550,7 @@ class SalesmanLeaderService {
     return msg.isNotEmpty ? msg : 'Task status updated.';
   }
 
-  /// Vendor / retailer onboarding forms for Team Leader review (`GET v1/team-leader/vendor-review`).
+  /// Vendor / retailer onboarding forms for Team Leader review (`GET v1/team-leader/review-forms`).
   static Future<RetailerFormPage> getReviewForms({
     int page = 1,
     int limit = 15,
@@ -409,12 +566,14 @@ class SalesmanLeaderService {
     };
     final res = await _getFirst(
       const [
+        reviewFormsRoute,
         vendorReviewRoute,
         'v1/leader/review-forms',
         'v1/sales-team-leader/retailer-forms',
         'v1/distributor/retailer-form-history',
       ],
       query: query,
+      continueOnServerError: true,
     );
     final rawData = res['data'];
     if (rawData is List) {
@@ -423,7 +582,7 @@ class SalesmanLeaderService {
     return RetailerFormPage.fromJson(_dataMap(res));
   }
 
-  /// Submit Team Leader vendor review decision (`POST v1/team-leader/vendor-review`: `approved | rejected`).
+  /// Submit Team Leader vendor review decision (`POST v1/team-leader/vendor-review` / `v1/team-leader/review-forms`).
   static Future<String> submitFormReview({
     required int formId,
     required String status,
@@ -434,6 +593,7 @@ class SalesmanLeaderService {
   }) async {
     final res = await _postFirst(
       const [
+        reviewFormsRoute,
         vendorReviewRoute,
         'v1/leader/review-forms',
         'v1/sales-team-leader/retailer-forms',

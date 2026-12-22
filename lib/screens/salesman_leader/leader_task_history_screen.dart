@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';
 import '../distributor/distributor_widgets.dart' show StatusPill, kAmber;
+import '../distributor/manage/manage_widgets.dart';
+import '../salesman/salesman_service.dart';
 import 'leader_assign_task_screen.dart';
 import 'salesman_leader_models.dart';
 import 'salesman_leader_service.dart';
@@ -93,7 +95,7 @@ class _LeaderTaskHistoryScreenState extends State<LeaderTaskHistoryScreen> {
       });
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.statusCode == 404 || e.statusCode == 501) {
+      if (SalesmanService.isFallbackServerError(e)) {
         setState(() {
           _page = const LeaderTaskPage();
           _loading = false;
@@ -134,6 +136,20 @@ class _LeaderTaskHistoryScreenState extends State<LeaderTaskHistoryScreen> {
       MaterialPageRoute<bool>(builder: (_) => const LeaderAssignTaskScreen()),
     );
     if (created == true && mounted) _load(silent: true);
+  }
+
+  Future<void> _openTaskDetails(LeaderTask task) async {
+    await showManageSheet<void>(
+      context,
+      title: task.title,
+      child: _TaskDetailSheet(
+        task: task,
+        onUpdateStatus: () {
+          Navigator.of(context).pop();
+          _openStatusPicker(task);
+        },
+      ),
+    );
   }
 
   Future<void> _openStatusPicker(LeaderTask task) async {
@@ -393,6 +409,7 @@ class _LeaderTaskHistoryScreenState extends State<LeaderTaskHistoryScreen> {
                           _TaskCard(
                             task: t,
                             updating: _updatingTaskIds.contains(t.id),
+                            onViewDetails: () => _openTaskDetails(t),
                             onUpdateStatus: () => _openStatusPicker(t),
                           ),
                     ],
@@ -442,11 +459,13 @@ class _Chip extends StatelessWidget {
 class _TaskCard extends StatelessWidget {
   final LeaderTask task;
   final bool updating;
+  final VoidCallback onViewDetails;
   final VoidCallback onUpdateStatus;
 
   const _TaskCard({
     required this.task,
     required this.updating,
+    required this.onViewDetails,
     required this.onUpdateStatus,
   });
 
@@ -470,99 +489,252 @@ class _TaskCard extends StatelessWidget {
         ? ''
         : formatDate(task.dueDate!.toIso8601String());
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  task.title,
-                  style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.text,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              StatusPill(label: statusLabel, color: statusColor),
-            ],
-          ),
-          const SizedBox(height: 6),
-          if (task.salesmanName.isNotEmpty || task.shopName.isNotEmpty)
-            Text(
-              [
-                if (task.salesmanName.isNotEmpty) task.salesmanName,
-                if (task.shopName.isNotEmpty) task.shopName,
-              ].join(' · '),
-              style: const TextStyle(fontSize: 13, color: AppColors.muted),
-            ),
-          if (task.notes.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              task.notes,
-              style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              StatusPill(
-                label: '${task.priority.toUpperCase()} PRIORITY',
-                color: priorityColor,
-              ),
-              const Spacer(),
-              if (dueLabel.isNotEmpty)
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onViewDetails,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.calendar_today_outlined,
-                        size: 13, color: AppColors.muted),
-                    const SizedBox(width: 4),
-                    Text(
-                      dueLabel,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.muted,
+                    Expanded(
+                      child: Text(
+                        task.title,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.text,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    StatusPill(label: statusLabel, color: statusColor),
                   ],
                 ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Divider(height: 1, color: AppColors.border),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: OutlinedButton.icon(
-              onPressed: updating ? null : onUpdateStatus,
-              icon: updating
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync_rounded, size: 16),
-              label: Text(updating ? 'Updating...' : 'Update Status'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.blue,
-                side: const BorderSide(color: AppColors.border),
-                visualDensity: VisualDensity.compact,
-              ),
+                const SizedBox(height: 6),
+                if (task.salesmanName.isNotEmpty || task.shopName.isNotEmpty)
+                  Text(
+                    [
+                      if (task.salesmanName.isNotEmpty) task.salesmanName,
+                      if (task.shopName.isNotEmpty) task.shopName,
+                    ].join(' · '),
+                    style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                  ),
+                if (task.notes.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    task.notes,
+                    style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    StatusPill(
+                      label: '${task.priority.toUpperCase()} PRIORITY',
+                      color: priorityColor,
+                    ),
+                    const Spacer(),
+                    if (dueLabel.isNotEmpty)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.calendar_today_outlined,
+                              size: 13, color: AppColors.muted),
+                          const SizedBox(width: 4),
+                          Text(
+                            dueLabel,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Divider(height: 1, color: AppColors.border),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: onViewDetails,
+                        icon: const Icon(Icons.visibility_outlined, size: 16),
+                        label: const Text('View Details'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.text,
+                          side: const BorderSide(color: AppColors.border),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: updating ? null : onUpdateStatus,
+                        icon: updating
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 16),
+                        label: Text(updating ? 'Updating...' : 'Update Status'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.blue,
+                          side: const BorderSide(color: AppColors.border),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
+    );
+  }
+}
+
+class _TaskDetailSheet extends StatelessWidget {
+  final LeaderTask task;
+  final VoidCallback onUpdateStatus;
+
+  const _TaskDetailSheet({
+    required this.task,
+    required this.onUpdateStatus,
+  });
+
+  static const _handledKeys = {
+    'id',
+    'task_id',
+    'salesman_id',
+    'assigned_to',
+    'salesman_name',
+    'assigned_to_name',
+    'assignee_name',
+    'retailer_id',
+    'vendor_id',
+    'shop_name',
+    'retailer_name',
+    'outlet_name',
+    'customer_name',
+    'title',
+    'task_title',
+    'subject',
+    'task_name',
+    'purpose',
+    'name',
+    'priority',
+    'task_priority',
+    'status',
+    'task_status',
+    'due_date',
+    'task_date',
+    'scheduled_date',
+    'visit_date',
+    'notes',
+    'description',
+    'remarks',
+    'created_at',
+    'assigned_at',
+  };
+
+  String _titleCase(String raw) => raw
+      .split('_')
+      .where((w) => w.isNotEmpty)
+      .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+      .join(' ');
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColor = switch (task.status) {
+      'completed' => AppColors.successText,
+      'in_progress' => AppColors.blue,
+      _ => kAmber,
+    };
+    final priorityColor = switch (task.priority) {
+      'high' => AppColors.dangerText,
+      'low' => AppColors.muted,
+      _ => kAmber,
+    };
+    final dueLabel = task.dueDate == null
+        ? ''
+        : formatDate(task.dueDate!.toIso8601String());
+
+    final extraEntries = task.raw.entries.where((e) {
+      if (_handledKeys.contains(e.key)) return false;
+      final v = e.value;
+      if (v == null || v is Map || v is List) return false;
+      return '$v'.trim().isNotEmpty;
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            StatusPill(label: _titleCase(task.status), color: statusColor),
+            StatusPill(
+              label: '${task.priority.toUpperCase()} PRIORITY',
+              color: priorityColor,
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (task.id > 0) InfoRow('Task ID', '#${task.id}'),
+        InfoRow('Title', task.title),
+        InfoRow('Salesman', task.salesmanName),
+        if (task.salesmanId > 0) InfoRow('Salesman ID', '#${task.salesmanId}'),
+        InfoRow('Shop / outlet', task.shopName),
+        if (task.retailerId > 0) InfoRow('Retailer ID', '#${task.retailerId}'),
+        InfoRow('Due date', dueLabel),
+        InfoRow('Created at', task.createdAt),
+        InfoRow('Notes', task.notes),
+        if (extraEntries.isNotEmpty) ...[
+          const Divider(height: 22, color: AppColors.border),
+          const Text(
+            'ADDITIONAL DETAILS',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.4,
+              color: AppColors.muted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (final e in extraEntries)
+            InfoRow(_titleCase(e.key), '${e.value}'.trim()),
+        ],
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          height: 46,
+          child: FilledButton.icon(
+            onPressed: onUpdateStatus,
+            icon: const Icon(Icons.sync_rounded, size: 18),
+            label: const Text('Update Status'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.blue),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,11 +1,19 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:ozie/core/api_client.dart';
 import 'package:ozie/core/models.dart';
 import 'package:ozie/core/router.dart';
+import 'package:ozie/screens/manufacturer/manufacturer_admin_models.dart';
+import 'package:ozie/screens/manufacturer/manufacturer_admin_screens.dart';
 import 'package:ozie/screens/manufacturer/manufacturer_home_tab.dart';
 import 'package:ozie/screens/manufacturer/manufacturer_models.dart';
+import 'package:ozie/screens/manufacturer/manufacturer_report_models.dart';
+import 'package:ozie/screens/manufacturer/manufacturer_reports_tab.dart';
+import 'package:ozie/screens/manufacturer/manufacturer_returns_models.dart';
+import 'package:ozie/screens/manufacturer/manufacturer_returns_screen.dart';
 import 'package:ozie/screens/manufacturer/manufacturer_screens.dart';
 import 'package:ozie/screens/manufacturer/manufacturer_service.dart';
 import 'package:ozie/screens/manufacturer/manufacturer_shell.dart';
@@ -26,6 +34,51 @@ void main() {
   test('screenFor routes manufacturer userType to ManufacturerShell', () {
     final w = screenFor(session);
     expect(w, isA<ManufacturerShell>());
+  });
+
+  test('ManufacturerReportData parses summary, products, orders, and trends',
+      () {
+    final report = ManufacturerReportData.fromResponse({
+      'success': true,
+      'data': {
+        'filters': {'period_label': 'Last 3 Months'},
+        'summary': {
+          'total_orders': 18,
+          'total_sales': 245000,
+          'total_units_sold': 76,
+          'outstanding_amount': 12000,
+        },
+        'top_products': [
+          {
+            'product_name': 'Acer Monitor',
+            'brand': 'Acer',
+            'total_quantity': 12,
+            'total_revenue': 54000,
+          },
+        ],
+        'recent_orders': [
+          {
+            'invoice_number': 'INV-2026-001',
+            'distributor_name': 'North Distributor',
+            'amount': 15000,
+            'order_status': 'Received',
+          },
+        ],
+        'monthly_sales': [
+          {'month': '2026-10', 'sales': 80000, 'orders': 6},
+        ],
+      },
+    });
+
+    expect(report.periodLabel, 'Last 3 Months');
+    expect(report.totalOrders, 18);
+    expect(report.totalSales, 245000);
+    expect(report.unitsSold, 76);
+    expect(report.outstandingAmount, 12000);
+    expect(report.topProducts.single.name, 'Acer Monitor');
+    expect(report.topProducts.single.quantity, 12);
+    expect(report.recentOrders.single.number, 'INV-2026-001');
+    expect(report.months.single.label, '2026-10');
   });
 
   test(
@@ -375,6 +428,101 @@ void main() {
     expect(find.text('MANUFACTURER WORKSPACE'), findsNothing);
 
     await tester.pump(const Duration(seconds: 24));
+  });
+
+  testWidgets('every brand inventory card opens its matching overview',
+      (tester) async {
+    const dashboard = ManufacturerDashboardData(
+      manufacturerName: 'Zebronics India Pvt Ltd',
+      brands: [
+        ManufacturerBrandSummary(name: 'Acer', inventoryValue: 14218819),
+        ManufacturerBrandSummary(name: 'ASUS', inventoryValue: 8332618),
+      ],
+    );
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ManufacturerShell(
+          session: session,
+          initialDashboard: dashboard,
+        ),
+      ),
+    );
+    await tester.pump();
+    final homeScroll = find
+        .descendant(
+          of: find.byType(ManufacturerHomeTab),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.drag(homeScroll, const Offset(0, -1800));
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Acer'));
+    await tester.drag(homeScroll, const Offset(0, 100));
+    await tester.pump();
+    await tester.tap(
+      find.ancestor(of: find.text('Acer'), matching: find.byType(InkWell)).first,
+    );
+    await tester.pump();
+    expect(find.text('Acer Overview'), findsOneWidget);
+    expect(find.text('DISTRIBUTOR INV.'), findsOneWidget);
+    expect(find.text('MANUFACTURER INV.'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('ASUS'));
+    await tester.drag(homeScroll, const Offset(0, 100));
+    await tester.pump();
+    await tester.tap(
+      find.ancestor(of: find.text('ASUS'), matching: find.byType(InkWell)).first,
+    );
+    await tester.pump();
+    expect(find.text('ASUS Overview'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 35));
+    await tester.pump();
+  });
+
+  testWidgets('Reports navigation opens the manufacturer report page',
+      (tester) async {
+    const dashboard = ManufacturerDashboardData(
+      manufacturerName: 'Zebronics India Pvt Ltd',
+      businessOverview: ManufacturerBusinessOverview(
+        totalOrders: 18,
+        totalOrderValue: 245000,
+        manufacturerStockUnits: 76,
+        manufacturerStockValue: 500000,
+      ),
+    );
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ManufacturerShell(
+          session: session,
+          initialDashboard: dashboard,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Reports'));
+    await tester.pump();
+
+    expect(find.text('Business Reports'), findsOneWidget);
+    expect(find.text('Overview'), findsOneWidget);
+    expect(find.text('Monthly Sales Trend'), findsOneWidget);
+    expect(find.text('Last 3 Months'), findsOneWidget);
+    expect(find.text('TOTAL SALES'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 35));
+    await tester.pump();
   });
 
   testWidgets(
@@ -991,5 +1139,1168 @@ void main() {
     expect(hScroll, findsOneWidget);
 
     await tester.pump(const Duration(seconds: 31));
+  });
+
+  test(
+      'ManufacturerApprovedReturn infers distributor role, STN labels, and merges detail',
+      () {
+    final distributorReturn = ManufacturerApprovedReturn.fromJson({
+      'return_id': 123,
+      'distributor_name': 'SAVEX2',
+      'transfer_number': 'TRF-2026-01',
+      'reason': 'PRODUCT DAMAGE',
+      'credit_amount': '4,200.00',
+      'settlement_type': 'Fresh Order / Resend',
+      'status': 'Manufacturer Approved',
+      'processed_at': '22 May 2026, 05:54 PM',
+      'items': [
+        {
+          'product_name': 'Absolut Vodka',
+          'return_quantity': 3,
+          'unit_price': 1400,
+          'total_value': 4200,
+        },
+      ],
+    });
+
+    expect(distributorReturn.id, 123);
+    expect(distributorReturn.isDistributor, isTrue);
+    expect(distributorReturn.retailerRole, 'Distributor');
+    expect(distributorReturn.retailerName, 'SAVEX2');
+    expect(distributorReturn.isStockTransfer, isTrue);
+    expect(distributorReturn.documentLabel, 'View STN');
+    expect(distributorReturn.displayTitle, 'Transfer Note: TRF-2026-01');
+    expect(distributorReturn.isFreshOrderSettlement, isTrue);
+    expect(distributorReturn.computedTotalValue, 4200);
+
+    final merged = distributorReturn.mergeWithDetail(
+      const ManufacturerApprovedReturn(
+        id: 123,
+        description: 'Outer carton damaged in transit',
+        photoUrl: 'https://demo.orderezee.com/uploads/return-123.jpg',
+      ),
+    );
+    expect(merged.retailerName, 'SAVEX2');
+    expect(merged.description, 'Outer carton damaged in transit');
+    expect(merged.photoUrl, 'https://demo.orderezee.com/uploads/return-123.jpg');
+    expect(merged.items, hasLength(1));
+  });
+
+  test('ManufacturerService.classifyReturnDocument handles PDF, images, URLs, and JSON errors',
+      () {
+    final pdfDoc = ManufacturerService.classifyReturnDocument(
+      [0x25, 0x50, 0x44, 0x46, 0x2D, 0x31],
+      action: 'invoice_file',
+    );
+    expect(pdfDoc.isPdf, isTrue);
+    expect(pdfDoc.fileExtension, 'pdf');
+
+    final jpgDoc = ManufacturerService.classifyReturnDocument(
+      [0xFF, 0xD8, 0xFF, 0xE0],
+      action: 'photo',
+    );
+    expect(jpgDoc.isImage, isTrue);
+    expect(jpgDoc.fileExtension, 'jpg');
+
+    final urlDoc = ManufacturerService.classifyReturnDocument(
+      utf8.encode(
+        '{"success":true,"data":{"photo_url":"https://demo.orderezee.com/r/1.png"}}',
+      ),
+      contentType: 'application/json',
+      action: 'photo',
+    );
+    expect(urlDoc.isUrl, isTrue);
+    expect(urlDoc.url, 'https://demo.orderezee.com/r/1.png');
+
+    expect(
+      () => ManufacturerService.classifyReturnDocument(
+        utf8.encode('{"success":false,"message":"Photo not found"}'),
+        contentType: 'application/json',
+        action: 'photo',
+      ),
+      throwsA(isA<ApiException>()),
+    );
+  });
+
+  testWidgets(
+      'ManufacturerApprovedReturnsScreen renders Returns Hub tabs, inline cards, search, and detail sheet without overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final inProgressItem = const ManufacturerApprovedReturn(
+      id: 101,
+      invoiceNumber: 'INV-2026-101',
+      retailerName: 'ROHIT',
+      retailerRole: 'Retailer',
+      status: 'Distributor Approved',
+      reason: 'Product Damage',
+      createdAt: '23 May 2026',
+      amount: 28128,
+      settlement: 'FRESH ORDER / RESEND',
+      items: [
+        ManufacturerApprovedReturnLine(
+          productName: 'M.T. VANDA London Dry Gin',
+          quantity: 2,
+          unitPrice: 14064,
+          total: 28128,
+        ),
+      ],
+    );
+
+    final approvedItems = const [
+      ManufacturerApprovedReturn(
+        id: 123,
+        invoiceNumber: 'R-2026-123',
+        retailerName: 'ROHIT',
+        retailerRole: 'Retailer',
+        status: 'Manufacturer Approved',
+        reason: 'Product Damage',
+        description: 'Issue with Products',
+        createdAt: '27 May 2026',
+        amount: 28128,
+        settlement: 'CREDIT NOTE',
+        processedAt: '24 Oct 2026, 11:58 AM',
+        items: [
+          ManufacturerApprovedReturnLine(
+            productName: 'M.T. VANDA London Dry Gin',
+            quantity: 2,
+            unitPrice: 14064,
+            total: 28128,
+          ),
+        ],
+      ),
+      ManufacturerApprovedReturn(
+        id: 124,
+        recordTitle: 'TRF-2026-009',
+        recordType: 'stock_transfer',
+        retailerName: 'SAVEX2',
+        retailerRole: 'Distributor',
+        status: 'Approved',
+        reason: 'Product Damage',
+        createdAt: '22 May 2026',
+        amount: 4200,
+        settlement: 'FRESH ORDER / RESEND',
+        processedAt: '22 May 2026, 05:54 PM',
+        items: [
+          ManufacturerApprovedReturnLine(
+            productName: 'Absolut Vodka',
+            quantity: 3,
+            unitPrice: 1400,
+            total: 4200,
+          ),
+        ],
+      ),
+    ];
+
+    int? loadedDetailId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManufacturerApprovedReturnsScreen(
+          initialShowApproved: false,
+          listLoader: ({required bool approved}) async =>
+              approved ? approvedItems : [inProgressItem],
+          detailLoader: (returnId) async {
+            loadedDetailId = returnId;
+            return ManufacturerApprovedReturn(
+              id: returnId,
+              description: 'Verified from detail API',
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Returns Hub'), findsWidgets);
+    expect(find.text('In Progress (1)'), findsOneWidget);
+    expect(find.text('Approved (2)'), findsOneWidget);
+    expect(find.text('RETAILER: ROHIT'), findsOneWidget);
+    expect(find.text('DISTRIBUTOR APPROVED'), findsOneWidget);
+    expect(find.text('Photo'), findsOneWidget);
+    expect(find.text('Document'), findsOneWidget);
+    expect(find.text('REJECT'), findsOneWidget);
+    expect(find.text('APPROVE'), findsOneWidget);
+
+    await tester.tap(find.text('Approved (2)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('MANUFACTURER APPROVED'), findsOneWidget);
+    expect(find.text('CREDIT NOTE'), findsOneWidget);
+    expect(find.text('24 Oct 2026, 11:58 AM'), findsOneWidget);
+    expect(find.text('DISTRIBUTOR: SAVEX2'), findsOneWidget);
+    expect(find.text('View STN'), findsOneWidget);
+
+    await tester.tap(find.text('Invoice R-2026-123'));
+    await tester.pumpAndSettle();
+
+    expect(loadedDetailId, 123);
+    expect(find.text('Return Details'), findsOneWidget);
+    expect(find.textContaining('Verified from detail API'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'SAVEX2');
+    await tester.pump();
+    expect(find.text('DISTRIBUTOR: SAVEX2'), findsOneWidget);
+    expect(find.text('Invoice R-2026-123'), findsNothing);
+  });
+
+  test('ManufacturerReportData parses full v1/manufacturer/reports analytics payload', () {
+    final report = ManufacturerReportData.fromResponse({
+      'success': true,
+      'data': {
+        'filters': {'period': 3, 'period_label': 'Last 3 Months', 'limit': 10},
+        'summary': {
+          'total_orders': 42,
+          'total_sales': 3200000,
+          'average_order_value': 76190.47,
+          'retailers_served': 8,
+          'pending_invoices': 5,
+          'outstanding_amount': 2573213,
+        },
+        'top_retailers_by_sales': [
+          {
+            'retailer_user_id': 7,
+            'retailer_name': 'Rohit',
+            'city': 'Delhi',
+            'total_sales': 2735828,
+            'order_count': 19,
+            'average_order_value': 143990.9,
+          },
+        ],
+        'top_retailers_by_outstanding': [
+          {
+            'retailer_user_id': 7,
+            'retailer_name': 'Rohit',
+            'city': 'Delhi',
+            'outstanding_amount': 2573213,
+            'unpaid_invoices': 4,
+          },
+        ],
+        'fastest_selling_products': [
+          {
+            'product_id': 101,
+            'product_name': "Mumma's LIFE Pedal Dustbin For Kitchen With Lid",
+            'total_quantity': 130,
+            'total_revenue': 195000,
+            'order_count': 13,
+          },
+          {
+            'product_id': 102,
+            'product_name': 'HP Poly Blackwire 3325 Stereo USB-C Headset',
+            'total_quantity': 100,
+            'total_revenue': 350000,
+            'order_count': 1,
+          },
+        ],
+        'monthly_sales': {
+          'labels': ['Oct 2026', 'Nov 2026', 'Dec 2026'],
+          'values': [670000, 280000, 290000],
+        },
+        'monthly_sales_vs_outstanding': [
+          {
+            'month': '2026-10',
+            'label': 'Oct 2026',
+            'sales': 670000,
+            'orders': 14,
+            'outstanding': 210000,
+          },
+          {
+            'month': '2026-11',
+            'label': 'Nov 2026',
+            'sales': 280000,
+            'orders': 11,
+            'outstanding': 180000,
+          },
+          {
+            'month': '2026-12',
+            'label': 'Dec 2026',
+            'sales': 290000,
+            'orders': 17,
+            'outstanding': 150000,
+          },
+        ],
+        'product_monthly_sales': [
+          {
+            'month_key': '2026-10',
+            'product_id': 101,
+            'product_name': "Mumma's LIFE Pedal Dustbin",
+            'quantity': 50,
+            'revenue': 75000,
+          },
+          {
+            'month_key': '2026-11',
+            'product_id': 101,
+            'product_name': "Mumma's LIFE Pedal Dustbin",
+            'quantity': 80,
+            'revenue': 120000,
+          },
+        ],
+        'campaign_summary': {
+          'total': 1,
+          'active': 1,
+          'views': 1420,
+          'revenue': 85000,
+        },
+        'campaign_revenue_by_brand': [
+          {'brand': 'Zebronics', 'revenue': 85000, 'campaigns': 1},
+        ],
+        'top_campaigns': [
+          {
+            'id': 9,
+            'title': 'Winter Fest Banner',
+            'banner_type': 'Hero',
+            'status': 'Active',
+            'total_cost': 15000,
+            'views': 1420,
+            'revenue': 85000,
+            'brand': 'Zebronics',
+          },
+        ],
+        'salesforce_summary': {
+          'total_salesmen': 3,
+          'total_salesman_orders': 28,
+          'total_salesman_revenue': 1250000,
+          'total_visits': 64,
+          'total_collection': 420000,
+        },
+        'top_salesmen': [
+          {
+            'salesman_user_id': 21,
+            'salesman_name': 'Aarav Sharma',
+            'total_orders': 14,
+            'total_visits': 30,
+            'total_revenue': 680000,
+            'total_collection': 220000,
+          },
+        ],
+        'monthly_salesman_performance': [
+          {
+            'month': '2026-10',
+            'label': 'Oct 2026',
+            'total_orders': 10,
+            'total_revenue': 400000,
+            'total_visits': 20,
+            'total_collection': 140000,
+          },
+          {
+            'month': '2026-11',
+            'label': 'Nov 2026',
+            'total_orders': 18,
+            'total_revenue': 850000,
+            'total_visits': 44,
+            'total_collection': 280000,
+          },
+        ],
+      },
+    });
+
+    expect(report.topRetailersBySales.single.name, 'Rohit');
+    expect(report.topRetailersByOutstanding.single.unpaidInvoices, 4);
+    expect(report.topProducts.length, 2);
+    expect(report.months.length, 3);
+    expect(report.months.first.outstanding, 210000);
+    expect(report.productMonthlySales.length, 2);
+    expect(report.activeCampaignCount, 1);
+    expect(report.campaignRevenueByBrand.single.brand, 'Zebronics');
+    expect(report.topCampaigns.single.displayName, 'Winter Fest Banner');
+    expect(report.salesforce.totalVisits, 64);
+    expect(report.topSalesmen.single.name, 'Aarav Sharma');
+    expect(report.monthlySalesmanPerformance.length, 2);
+
+    final mapOnlyMonths = ManufacturerReportData.fromResponse({
+      'success': true,
+      'data': {
+        'monthly_sales': {
+          'labels': ['Oct 2026', 'Nov 2026'],
+          'values': [50000, 75000],
+        },
+      },
+    });
+    expect(mapOnlyMonths.months.length, 2);
+    expect(mapOnlyMonths.months.last.sales, 75000);
+  });
+
+  testWidgets(
+      'ManufacturerReportsTab renders Overview chart, KPIs, and switches across all 5 tabs',
+      (tester) async {
+    final report = ManufacturerReportData.fromResponse({
+      'success': true,
+      'data': {
+        'filters': {'period_label': 'Last 3 Months'},
+        'summary': {
+          'total_orders': 28,
+          'total_sales': 3200000,
+          'retailers_served': 4,
+          'pending_invoices': 3,
+          'outstanding_amount': 2573213,
+        },
+        'top_retailers_by_sales': [
+          {
+            'retailer_user_id': 7,
+            'retailer_name': 'Rohit',
+            'city': 'Delhi',
+            'total_sales': 2735828,
+            'order_count': 19,
+          },
+        ],
+        'top_retailers_by_outstanding': [
+          {
+            'retailer_user_id': 7,
+            'retailer_name': 'Rohit',
+            'city': 'Delhi',
+            'outstanding_amount': 2573213,
+            'unpaid_invoices': 4,
+          },
+        ],
+        'fastest_selling_products': [
+          {
+            'product_id': 101,
+            'product_name': "Mumma's LIFE Pedal Dustbin For Kitchen With Lid",
+            'total_quantity': 130,
+            'total_revenue': 195000,
+            'order_count': 13,
+          },
+        ],
+        'monthly_sales_vs_outstanding': [
+          {
+            'month': '2026-10',
+            'label': 'Oct 2026',
+            'sales': 670000,
+            'orders': 14,
+            'outstanding': 210000,
+          },
+          {
+            'month': '2026-11',
+            'label': 'Nov 2026',
+            'sales': 280000,
+            'orders': 11,
+            'outstanding': 180000,
+          },
+          {
+            'month': '2026-12',
+            'label': 'Dec 2026',
+            'sales': 290000,
+            'orders': 17,
+            'outstanding': 150000,
+          },
+        ],
+        'product_monthly_sales': [
+          {
+            'month_key': '2026-10',
+            'product_id': 101,
+            'product_name': "Mumma's LIFE Pedal Dustbin",
+            'quantity': 50,
+            'revenue': 75000,
+          },
+          {
+            'month_key': '2026-11',
+            'product_id': 101,
+            'product_name': "Mumma's LIFE Pedal Dustbin",
+            'quantity': 80,
+            'revenue': 120000,
+          },
+        ],
+        'campaign_summary': {
+          'total': 1,
+          'active': 1,
+          'views': 1420,
+          'revenue': 85000,
+        },
+        'campaign_revenue_by_brand': [
+          {'brand': 'Zebronics', 'revenue': 85000, 'campaigns': 1},
+        ],
+        'top_campaigns': [
+          {
+            'id': 9,
+            'title': 'Winter Fest Banner',
+            'banner_type': 'Hero',
+            'status': 'Active',
+            'views': 1420,
+            'revenue': 85000,
+            'brand': 'Zebronics',
+          },
+        ],
+        'salesforce_summary': {
+          'total_salesmen': 3,
+          'total_salesman_orders': 28,
+          'total_salesman_revenue': 1250000,
+          'total_visits': 64,
+          'total_collection': 420000,
+        },
+        'top_salesmen': [
+          {
+            'salesman_user_id': 21,
+            'salesman_name': 'Aarav Sharma',
+            'total_orders': 14,
+            'total_visits': 30,
+            'total_revenue': 680000,
+            'total_collection': 220000,
+          },
+        ],
+        'monthly_salesman_performance': [
+          {
+            'month': '2026-10',
+            'label': 'Oct 2026',
+            'total_orders': 10,
+            'total_revenue': 400000,
+            'total_visits': 20,
+            'total_collection': 140000,
+          },
+          {
+            'month': '2026-11',
+            'label': 'Nov 2026',
+            'total_orders': 18,
+            'total_revenue': 850000,
+            'total_visits': 44,
+            'total_collection': 280000,
+          },
+        ],
+      },
+    });
+
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    int? lastPeriod;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ManufacturerReportsTab(
+            dashboard: null,
+            initialReport: report,
+            onRefresh: () {},
+            reportLoader: (period) async {
+              lastPeriod = period;
+              return report;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Overview tab
+    expect(find.text('Business Reports'), findsOneWidget);
+    expect(find.text('TOP RETAILER SALES'), findsOneWidget);
+    expect(find.text('TOP OUTSTANDING'), findsOneWidget);
+    expect(find.text('TOP PRODUCTS'), findsOneWidget);
+    expect(find.text('ACTIVE CAMPAIGNS'), findsOneWidget);
+    expect(find.text('Monthly Sales Trend'), findsOneWidget);
+    expect(find.text('Fastest Selling Products'), findsOneWidget);
+    expect(find.text('₹27,35,828'), findsOneWidget);
+    expect(find.text('₹25,73,213'), findsOneWidget);
+    expect(find.text('130'), findsWidgets);
+
+    // Period switcher triggers reload
+    await tester.tap(find.text('6M'));
+    await tester.pumpAndSettle();
+    expect(lastPeriod, 6);
+
+    // Retailers tab
+    await tester.ensureVisible(find.text('Retailers'));
+    await tester.tap(find.text('Retailers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sales vs Outstanding'), findsOneWidget);
+    expect(find.text('Top 10 Retailers by Sales'), findsOneWidget);
+    expect(find.text('Top 10 Retailers by Outstanding'), findsOneWidget);
+
+    // Products tab
+    await tester.ensureVisible(find.text('Products'));
+    await tester.tap(find.text('Products'));
+    await tester.pumpAndSettle();
+    expect(find.text('Product Sales Performance'), findsOneWidget);
+    expect(find.text('Top 10 Products'), findsOneWidget);
+
+    // Campaigns tab
+    await tester.ensureVisible(find.text('Campaigns'));
+    await tester.tap(find.text('Campaigns'));
+    await tester.pumpAndSettle();
+    expect(find.text('Campaign Revenue by Brand'), findsOneWidget);
+    expect(find.text('Top 10 Active Campaigns'), findsOneWidget);
+    expect(find.text('Winter Fest Banner'), findsOneWidget);
+
+    // Salesforce tab
+    await tester.ensureVisible(find.text('Salesforce'));
+    await tester.tap(find.text('Salesforce'));
+    await tester.pumpAndSettle();
+    expect(find.text('Performance Trends'), findsOneWidget);
+    expect(find.text('Top 10 Salesmen'), findsOneWidget);
+    expect(find.text('Aarav Sharma'), findsOneWidget);
+
+    // Switch Salesforce trend chart metric
+    await tester.tap(find.text('Orders · Visits'));
+    await tester.pumpAndSettle();
+    expect(find.text('Orders'), findsWidgets);
+    expect(find.text('Visits'), findsWidgets);
+  });
+
+  test('Stock transfer history, support tickets, and admin directory models parse API payloads', () {
+    final transfers = ManufacturerTransferHistoryPage.fromResponse({
+      'success': true,
+      'data': {
+        'summary': {'total_units': 45, 'total_amount': 125000},
+        'transfers': [
+          {
+            'id': 12,
+            'transfer_number': 'STN-2026-012',
+            'distributor_name': 'North Distributors',
+            'status': 'Approved',
+            'total_items': 2,
+            'total_units': 45,
+            'total_amount': 125000,
+            'created_at_display': '20 Dec 2026',
+            'items': [
+              {
+                'product_id': 77,
+                'product_name': 'Acer Aspire Mouse',
+                'product_code': 'ACR-MOU-77',
+                'brand': 'Acer',
+                'quantity': 45,
+                'unit_price': 500,
+                'line_total': 22500,
+              },
+            ],
+          },
+        ],
+        'pagination': {'page': 1, 'limit': 12, 'total': 15, 'total_pages': 2},
+      },
+    });
+    expect(transfers.items.single.displayNumber, 'STN-2026-012');
+    expect(transfers.items.single.items.single.productName, 'Acer Aspire Mouse');
+    expect(transfers.pagination.hasMore, isTrue);
+
+    final tickets = ManufacturerSupportTicketsPage.fromResponse({
+      'success': true,
+      'data': {
+        'summary': {
+          'total': 10,
+          'open_count': 4,
+          'pending_count': 3,
+          'solved_count': 3,
+        },
+        'tickets': [
+          {
+            'id': 5,
+            'ticket_number': 'TK-908123',
+            'user_name': 'Rohit Store',
+            'user_type': 'retailer',
+            'ticket_type': 'Order Issue',
+            'subject': 'Missing units in box',
+            'description': '2 units missing from invoice INV-100',
+            'status': 'Open',
+          },
+        ],
+        'pagination': {'page': 1, 'limit': 20, 'total': 10, 'total_pages': 1},
+      },
+    });
+    expect(tickets.summary.open, 4);
+    expect(tickets.tickets.single.displayNumber, 'TK-908123');
+    expect(tickets.canUpdateStatus, isTrue);
+
+    final retailers = ManufacturerDirectoryPage.fromResponse({
+      'success': true,
+      'data': {
+        'summary': {'total': 25, 'active': 20, 'inactive': 5},
+        'retailers': [
+          {
+            'id': 9,
+            'shop_name': 'Rohit Electronics',
+            'name': 'Rohit Kumar',
+            'retailer_code': 'RET-009',
+            'mobile': '9876543210',
+            'city': 'Delhi',
+            'status': 'active',
+            'total_orders': 14,
+            'lifetime_order_value': 450000,
+          },
+        ],
+        'pagination': {'page': 1, 'limit': 20, 'total': 25, 'total_pages': 2},
+      },
+    }, ManufacturerDirectoryType.retailer);
+    expect(retailers.items.single.displayTitle, 'Rohit Electronics');
+    expect(retailers.items.single.ownerSubtitle, 'Rohit Kumar');
+    expect(retailers.pagination.hasMore, isTrue);
+
+    final salesmen = ManufacturerDirectoryPage.fromResponse({
+      'success': true,
+      'data': {
+        'salesmen': [
+          {'id': 3, 'name': 'Aarav Sharma', 'mobile': '9999988888', 'status': 'active', 'total_visits': 18},
+        ],
+      },
+    }, ManufacturerDirectoryType.salesman);
+    expect(salesmen.items.single.visits, 18);
+
+    final distributors = ManufacturerDirectoryPage.fromResponse({
+      'success': true,
+      'data': {
+        'distributors': [
+          {'id': 4, 'company_name': 'Savex India', 'city': 'Mumbai', 'status': 'active'},
+        ],
+      },
+    }, ManufacturerDirectoryType.distributor);
+    expect(distributors.items.single.displayTitle, 'Savex India');
+  });
+
+  testWidgets('ManufacturerStockTransferHistoryScreen renders history and View Details sheet', (tester) async {
+    int? requestedLimit;
+    int? detailRequestedId;
+    const summaryRecord = ManufacturerTransferRecord(
+      id: 12,
+      transferNumber: 'STN-2026-012',
+      distributorName: 'North Distributors',
+      status: 'Approved',
+      totalItems: 1,
+      totalUnits: 20,
+      totalAmount: 10000,
+      createdAt: '20 Dec 2026',
+    );
+    const detailRecord = ManufacturerTransferRecord(
+      id: 12,
+      transferNumber: 'STN-2026-012',
+      distributorName: 'North Distributors',
+      manufacturerName: 'Zebronics India Pvt Ltd',
+      status: 'Approved',
+      totalItems: 1,
+      totalUnits: 20,
+      totalAmount: 10000,
+      remarks: 'Urgent dispatch',
+      createdAt: '20 Dec 2026',
+      items: [
+        ManufacturerTransferItem(
+          productId: 77,
+          productName: 'Acer Aspire Mouse',
+          productCode: 'ACR-MOU-77',
+          brand: 'Acer',
+          quantity: 20,
+          unitPrice: 500,
+          lineTotal: 10000,
+        ),
+      ],
+    );
+
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManufacturerStockTransferHistoryScreen(
+          pageLoader: ({required int page, required int limit, required String search, required String status}) async {
+            requestedLimit = limit;
+            return const ManufacturerTransferHistoryPage(
+              items: [summaryRecord],
+              pagination: ManufacturerPager(page: 1, limit: 12, total: 1),
+            );
+          },
+          detailLoader: (id) async {
+            detailRequestedId = id;
+            return detailRecord;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(requestedLimit, 12);
+    expect(find.text('Stock Transfer History'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'All'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Pending'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Completed'), findsNothing);
+    expect(find.text('Go'), findsOneWidget);
+    expect(find.text('#STN-2026-012'), findsOneWidget);
+    expect(find.text('North Distributors'), findsOneWidget);
+    expect(find.text('View Items'), findsOneWidget);
+    expect(find.text('Note'), findsOneWidget);
+
+    await tester.tap(find.text('View Items'));
+    await tester.pumpAndSettle();
+
+    expect(detailRequestedId, 12);
+    expect(find.text('Transferred Items (1)'), findsOneWidget);
+    expect(find.text('Acer Aspire Mouse'), findsOneWidget);
+    expect(find.text('Urgent dispatch'), findsOneWidget);
+
+    // Close View Items sheet and open Transfer Note sheet.
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Note'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stock Transfer Note'), findsOneWidget);
+    expect(find.text('Items Summary (1)'), findsOneWidget);
+    expect(find.text('Acer Aspire Mouse'), findsOneWidget);
+  });
+
+  testWidgets('ManufacturerSupportTicketsScreen and ManufacturerDirectoryScreen render lists and details', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    String? updatedStatus;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManufacturerSupportTicketsScreen(
+          pageLoader: ({required int page, required int limit, required String search, required String status}) async {
+            expect(limit, 20);
+            return const ManufacturerSupportTicketsPage(
+              summary: ManufacturerSupportSummary(total: 1, open: 1),
+              tickets: [
+                ManufacturerSupportTicket(
+                  id: 5,
+                  ticketNumber: 'TK-908123',
+                  userName: 'Rohit Store',
+                  userType: 'retailer',
+                  ticketType: 'Order Issue',
+                  subject: 'Missing units in box',
+                  description: '2 units missing',
+                  status: 'Open',
+                ),
+              ],
+            );
+          },
+          statusUpdater: ({required int ticketId, required String status, required String solutionComment}) async {
+            updatedStatus = status;
+            return 'Ticket updated.';
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Support Tickets'), findsOneWidget);
+    expect(find.text('TK-908123'), findsOneWidget);
+    await tester.tap(find.text('Missing units in box'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Solved').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Update'));
+    await tester.pumpAndSettle();
+    expect(updatedStatus, 'Solved');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManufacturerDirectoryScreen(
+          type: ManufacturerDirectoryType.retailer,
+          detailLoader: (_) async => null,
+          pageLoader: ({required int page, required int limit, required String search, required String status}) async {
+            expect(limit, 20);
+            return const ManufacturerDirectoryPage(
+              summary: ManufacturerDirectorySummary(total: 1, active: 1),
+              items: [
+                ManufacturerDirectoryItem(
+                  id: 9,
+                  shopName: 'Rohit Electronics',
+                  name: 'Rohit Kumar',
+                  code: 'RET-009',
+                  mobile: '9876543210',
+                  city: 'Delhi',
+                  status: 'active',
+                  totalOrders: 14,
+                  orderValue: 450000,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Manage Retailers'), findsOneWidget);
+    expect(find.text('Bulk Onboarding'), findsOneWidget);
+    expect(find.text('Add Retailer'), findsOneWidget);
+    expect(find.text('Go'), findsOneWidget);
+    expect(find.text('View'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Del'), findsOneWidget);
+    expect(find.text('Rohit Electronics'), findsOneWidget);
+    await tester.tap(find.text('View'));
+    await tester.pumpAndSettle();
+    expect(find.text('Call'), findsOneWidget);
+    expect(find.text('9876543210'), findsWidgets);
+    expect(find.text('CREDIT & ORDERS'), findsOneWidget);
+  });
+
+  testWidgets('ManufacturerDirectoryScreen falls back to login_history filtering when Inactive returns empty', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final allItems = [
+      ManufacturerDirectoryItem.fromJson({
+        'id': 1,
+        'name': 'abhishek',
+        'retailer_code': 'XXAB-004/2026/0001',
+        'mobile': '99******76',
+        'category': 'A',
+        'status': 'active',
+        'has_logged_in': false,
+        'credit_limit': 20000,
+        'discount': 0,
+      }),
+      ManufacturerDirectoryItem.fromJson({
+        'id': 2,
+        'name': 'Avinash',
+        'retailer_code': 'XXAV-001/2026/0002',
+        'mobile': '83******60',
+        'category': 'D',
+        'status': 'active',
+        'has_logged_in': true,
+        'credit_limit': 300000,
+        'discount': 0,
+      }),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManufacturerDirectoryScreen(
+          type: ManufacturerDirectoryType.retailer,
+          detailLoader: (_) async => null,
+          pageLoader: ({required int page, required int limit, required String search, required String status}) async {
+            if (status == 'inactive') {
+              // Reproduce live server mismatch: summary reports 1 inactive, list is empty.
+              return const ManufacturerDirectoryPage(
+                summary: ManufacturerDirectorySummary(total: 2, active: 1, inactive: 1),
+                items: [],
+              );
+            }
+            return ManufacturerDirectoryPage(
+              summary: const ManufacturerDirectorySummary(total: 2, active: 1, inactive: 1),
+              items: allItems,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('abhishek'), findsOneWidget);
+    expect(find.text('Avinash'), findsOneWidget);
+    expect(find.text('CAT A'), findsOneWidget);
+    expect(find.text('ACTIVE'), findsOneWidget);
+    expect(find.text('INACTIVE'), findsOneWidget);
+
+    await tester.tap(find.text('Inactive').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('abhishek'), findsOneWidget);
+    expect(find.text('Avinash'), findsNothing);
+    expect(find.text('No retailer records found.'), findsNothing);
+  });
+
+  testWidgets('ManufacturerDirectoryScreen renders portal layout for Distributor', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    int? deletedId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManufacturerDirectoryScreen(
+          type: ManufacturerDirectoryType.distributor,
+          pageLoader: ({required int page, required int limit, required String search, required String status}) async {
+            return ManufacturerDirectoryPage(
+              summary: const ManufacturerDirectorySummary(total: 3, active: 3, inactive: 0),
+              items: [
+                ManufacturerDirectoryItem.fromJson({
+                  'id': 4,
+                  'company_name': 'Savex2',
+                  'name': 'Ramesh',
+                  'email': 'karmabhutia@gmail.com',
+                  'mobile': '99******53',
+                  'city': 'Delhi',
+                  'status': 'active',
+                  'has_logged_in': true,
+                }),
+              ],
+            );
+          },
+          onDelete: (id) async {
+            deletedId = id;
+            return 'Distributor deleted.';
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Manage Distributor'), findsWidgets);
+    expect(find.text('TOTAL DISTRIBUTORS'), findsOneWidget);
+    expect(find.text('ACTIVE DISTRIBUTORS'), findsOneWidget);
+    expect(find.text('INACTIVE DISTRIBUTORS'), findsOneWidget);
+    expect(find.text('Add Distributor'), findsNothing);
+    expect(find.text('Bulk Onboarding'), findsNothing);
+    expect(find.text('Savex2'), findsOneWidget);
+    expect(find.text('karmabhutia@gmail.com'), findsOneWidget);
+    expect(find.text('99******53'), findsOneWidget);
+    expect(find.text('Delhi'), findsOneWidget);
+    expect(find.text('ACTIVE'), findsOneWidget);
+    expect(find.text('Call'), findsOneWidget);
+    expect(find.text('DSR'), findsNothing);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Del'), findsOneWidget);
+
+    await tester.tap(find.text('Del'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(deletedId, 4);
+  });
+
+  testWidgets('Manage Distributor shows clear empty state or recovers inactive rows from unfiltered list', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var hasHiddenInactive = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManufacturerDirectoryScreen(
+          type: ManufacturerDirectoryType.distributor,
+          pageLoader: ({required int page, required int limit, required String search, required String status}) async {
+            if (status == 'inactive') {
+              return const ManufacturerDirectoryPage(
+                summary: ManufacturerDirectorySummary(total: 3, active: 3, inactive: 0),
+                items: [],
+              );
+            }
+            return ManufacturerDirectoryPage(
+              summary: const ManufacturerDirectorySummary(total: 3, active: 3, inactive: 0),
+              items: [
+                ManufacturerDirectoryItem.fromJson({
+                  'id': 1,
+                  'name': 'Active Dist',
+                  'status': 'active',
+                  'has_logged_in': true,
+                }),
+                ManufacturerDirectoryItem.fromJson({
+                  'id': 2,
+                  'name': 'Dormant Dist',
+                  'status': hasHiddenInactive ? 'inactive' : 'active',
+                  'has_logged_in': true,
+                }),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tap INACTIVE DISTRIBUTORS when truly 0 inactive
+    await tester.tap(find.text('INACTIVE DISTRIBUTORS'));
+    await tester.pumpAndSettle();
+    expect(find.text('No inactive distributors found.'), findsOneWidget);
+    expect(find.text('All 3 distributors are currently active.'), findsOneWidget);
+    expect(find.text('Show All'), findsOneWidget);
+
+    await tester.tap(find.text('Show All'));
+    await tester.pumpAndSettle();
+    expect(find.text('Active Dist'), findsOneWidget);
+
+    // Now simulate backend hiding an inactive distributor behind status=active/login_history
+    hasHiddenInactive = true;
+    await tester.tap(find.text('INACTIVE DISTRIBUTORS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dormant Dist'), findsOneWidget);
+    expect(find.text('Active Dist'), findsNothing);
+  });
+
+  testWidgets('ManufacturerDirectoryScreen renders portal table layout and DSR for Salesman', (tester) async {
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManufacturerDirectoryScreen(
+          type: ManufacturerDirectoryType.salesman,
+          detailLoader: (_) async => null,
+          pageLoader: ({required int page, required int limit, required String search, required String status}) async {
+            return ManufacturerDirectoryPage(
+              summary: const ManufacturerDirectorySummary(total: 26, active: 1, inactive: 25),
+              items: [
+                ManufacturerDirectoryItem.fromJson({
+                  'id': 11,
+                  'name': 'Umesh Thapa',
+                  'email': 'umeshthapathapa48@gmail.com',
+                  'mobile': '81******69',
+                  'status': 'active',
+                  'has_logged_in': false,
+                  'visits': 5,
+                }),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Manage Salesmen'), findsOneWidget);
+    expect(find.text('Salesforce'), findsOneWidget);
+    expect(find.text('TOTAL SALESMEN'), findsOneWidget);
+    expect(find.text('ACTIVE SALESMEN'), findsOneWidget);
+    expect(find.text('INACTIVE SALESMEN'), findsOneWidget);
+    expect(find.text('Add Salesman'), findsNothing);
+    expect(find.text('Bulk Onboarding'), findsNothing);
+    expect(find.text('Umesh Thapa'), findsOneWidget);
+    expect(find.text('N/A'), findsOneWidget);
+    expect(find.text('INACTIVE'), findsOneWidget);
+    expect(find.text('Call'), findsOneWidget);
+    expect(find.text('DSR'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Del'), findsOneWidget);
+
+    await tester.tap(find.text('DSR'));
+    await tester.pumpAndSettle();
+    expect(find.text('Umesh Thapa — DSR'), findsOneWidget);
+    expect(find.text('Visits'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+  });
+
+  testWidgets('ManufacturerSettingsTab lists Stock Transfers, Support Tickets, and Manage directory tiles', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ManufacturerSettingsTab(
+            session: session,
+            onSelectTab: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Stock Transfers'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pump();
+    expect(find.text('Support Tickets'), findsOneWidget);
+    expect(find.text('Manage Retailers'), findsOneWidget);
+    expect(find.text('Manage Salesman'), findsOneWidget);
+    expect(find.text('Manage Distributor'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 35));
+    await tester.pump();
   });
 }

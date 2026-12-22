@@ -1590,7 +1590,7 @@ class _MultiShopPickerSheetState extends State<_MultiShopPickerSheet> {
                     )
                   : ListView.separated(
                       itemCount: visible.length,
-                      separatorBuilder: (_, __) =>
+                      separatorBuilder: (_, _) =>
                           const Divider(height: 1, color: AppColors.border),
                       itemBuilder: (_, i) {
                         final r = visible[i];

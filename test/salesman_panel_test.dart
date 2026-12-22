@@ -1,16 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:ozie/core/api_client.dart';
+import 'package:ozie/core/invoice_models.dart';
 import 'package:ozie/core/models.dart';
 import 'package:ozie/core/push_service.dart';
 import 'package:ozie/core/retailer_service.dart';
 import 'package:ozie/core/router.dart';
 import 'package:ozie/screens/notifications_screen.dart';
+import 'package:ozie/screens/salesman/salesman_collections_screen.dart';
 import 'package:ozie/screens/salesman/salesman_dsr_tab.dart';
 import 'package:ozie/screens/salesman/salesman_home_tab.dart';
 import 'package:ozie/screens/salesman/salesman_models.dart';
+import 'package:ozie/screens/salesman/salesman_orders_screen.dart';
 import 'package:ozie/screens/salesman/salesman_place_order_screen.dart';
+import 'package:ozie/screens/salesman/salesman_portfolio_screen.dart';
+import 'package:ozie/screens/salesman/salesman_retailer_overview_section.dart';
 import 'package:ozie/screens/salesman/salesman_service.dart';
+import 'package:ozie/screens/salesman/salesman_settings_tab.dart';
 import 'package:ozie/screens/salesman/salesman_shell.dart';
 import 'package:ozie/screens/schemes_screen.dart';
 
@@ -46,8 +53,9 @@ void main() {
     // Header
     expect(find.text('Ozie'), findsOneWidget);
 
-    // Top Today's Tasks section (replaces Active DSR card)
+    // Top Today's Tasks section (replaces Active DSR card, no + Assign button)
     expect(find.text("Today's Tasks"), findsOneWidget);
+    expect(find.text('+ Assign'), findsNothing);
 
     // 5 Default Dashboard Tiles (Voice Order and Notifications excluded)
     expect(find.text('Place Orders'), findsOneWidget);
@@ -934,5 +942,887 @@ void main() {
 
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
+  });
+
+  test('SalesmanService.getDashboard recovers cleanly from 500 server error',
+      () async {
+    final dash = await SalesmanService.getDashboard(
+      salesmanId: 7,
+      fetchDashboard: () async {
+        throw ApiException('Server error. Please try again.', statusCode: 500);
+      },
+      fetchTasks: () async => const [
+        DsrAssignedTask(
+          id: 11,
+          title: 'Visit Metro Mart',
+          shopName: 'Metro Mart',
+          priority: 'high',
+          status: 'pending',
+        ),
+      ],
+      fetchOrders: () async => const SalesmanOrdersPage(
+        orders: [
+          SalesmanApprovedOrder(
+            orderId: 901,
+            orderNumber: 'ORD-901',
+            retailerName: 'Metro Mart',
+            total: 4500,
+          ),
+        ],
+      ),
+      fetchCollections: () async => const SalesmanCollectionsPage(
+        summary: SalesmanCollectionsSummary(
+          totalDue: 1200,
+          pendingCount: 1,
+        ),
+        items: [
+          SalesmanCollectionItem(
+            orderId: 900,
+            invoiceId: 50,
+            invoiceNumber: 'INV-50',
+            shopName: 'Metro Mart',
+            dueAmount: 1200,
+            paymentStatus: 'Pending',
+          ),
+        ],
+      ),
+      fetchAddresses: () async => const SalesmanAddressPage(
+        salesmanId: 7,
+        salesmanName: 'Ravi Kumar',
+        total: 8,
+        page: 1,
+        limit: 1,
+        addresses: [],
+      ),
+    );
+
+    expect(dash.assignedOutletsCount, 8);
+    expect(dash.dailyTasks.length, 1);
+    expect(dash.dailyTasks.first.title, 'Visit Metro Mart');
+    expect(dash.latestBookedOrders.length, 1);
+    expect(dash.latestBookedOrders.first.orderNumber, 'ORD-901');
+    expect(dash.pendingPaymentsPreview.length, 1);
+    expect(dash.pendingPaymentsTotal, 1200);
+    expect(dash.todayOverview.duePayAmount, 1200);
+  });
+
+  testWidgets('SalesmanHomeTab hides + Assign and renders without error banner on 500 fallback',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SalesmanHomeTab(
+            session: session,
+            onOpenDsr: () {},
+            dashboardLoader: () => SalesmanService.getDashboard(
+              salesmanId: 7,
+              fetchDashboard: () async {
+                throw ApiException('Server error. Please try again.',
+                    statusCode: 500);
+              },
+              fetchTasks: () async => const [
+                DsrAssignedTask(
+                  id: 11,
+                  title: 'Visit Metro Mart',
+                  shopName: 'Metro Mart',
+                  priority: 'high',
+                  status: 'pending',
+                ),
+              ],
+              fetchOrders: () async => const SalesmanOrdersPage(),
+              fetchCollections: () async => const SalesmanCollectionsPage(),
+              fetchAddresses: () async => const SalesmanAddressPage(
+                salesmanId: 7,
+                salesmanName: 'Ravi Kumar',
+                total: 4,
+                page: 1,
+                limit: 1,
+                addresses: [],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('+ Assign'), findsNothing);
+    expect(find.text('Salesman Details'), findsNothing);
+    expect(find.text('Server error. Please try again.'), findsNothing);
+    expect(find.text('Visit Metro Mart'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SalesmanSettingsTab(
+            session: session,
+            onOpenDsr: () {},
+            onOpenSchemes: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Salesman Details'), findsNothing);
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  test('SalesmanService portfolio, orders, and collections recover from 500 errors',
+      () async {
+    final portfolio = await SalesmanService.getPortfolio(
+      fetchPortfolio: () async {
+        throw ApiException('Server error. Please try again.', statusCode: 500);
+      },
+      fetchAddresses: () async => {
+        'success': true,
+        'data': {
+          'total': 1,
+          'addresses': [
+            {
+              'retailer_id': 42,
+              'shop_name': 'Metro Mart',
+              'city': 'Delhi',
+              'final_status': 'approved',
+            },
+          ],
+        },
+      },
+    );
+    expect(portfolio.items.length, 1);
+    expect(portfolio.items.first.shopName, 'Metro Mart');
+
+    final orders = await SalesmanService.getApprovedOrders(
+      fetchOrders: () async {
+        throw ApiException('Server error. Please try again.', statusCode: 500);
+      },
+      fetchInvoices: () async => const InvoicesPage(
+        totalItems: 1,
+        invoices: [
+          InvoiceListItem(
+            id: 77,
+            invoiceNumber: 'INV-77',
+            customerName: 'Metro Mart',
+            subtotal: 3500,
+            paymentStatus: 'Pending',
+          ),
+        ],
+      ),
+    );
+    expect(orders.orders.length, 1);
+    expect(orders.orders.first.invoiceNumber, 'INV-77');
+    expect(orders.orders.first.total, 3500);
+
+    final collections = await SalesmanService.getCollections(
+      fetchCollections: () async {
+        throw ApiException('Server error. Please try again.', statusCode: 500);
+      },
+      fetchInvoices: () async => const InvoicesPage(
+        totalItems: 1,
+        invoices: [
+          InvoiceListItem(
+            id: 77,
+            invoiceNumber: 'INV-77',
+            customerName: 'Metro Mart',
+            subtotal: 3500,
+            paymentStatus: 'Pending',
+          ),
+        ],
+      ),
+    );
+    expect(collections.items.length, 1);
+    expect(collections.items.first.dueAmount, 3500);
+  });
+
+  testWidgets(
+      'Salesman Orders, Portfolio, and Collections screens hide Server error on 500',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SalesmanOrdersScreen(
+          session: session,
+          loader: ({
+            int page = 1,
+            int limit = 20,
+            String search = '',
+            String startDate = '',
+            String endDate = '',
+          }) async {
+            throw ApiException('Server error. Please try again.',
+                statusCode: 500);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Server error. Please try again.'), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SalesmanPortfolioScreen(
+          session: session,
+          loader: ({
+            int page = 1,
+            int limit = 20,
+            String search = '',
+            String status = '',
+            String category = '',
+          }) async {
+            throw ApiException('Server error. Please try again.',
+                statusCode: 500);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Server error. Please try again.'), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SalesmanCollectionsScreen(
+          session: session,
+          loader: ({
+            int page = 1,
+            int limit = 20,
+            String search = '',
+            String status = '',
+            String startDate = '',
+            String endDate = '',
+          }) async {
+            throw ApiException('Server error. Please try again.',
+                statusCode: 500);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Server error. Please try again.'), findsNothing);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SalesmanDsrTab(session: session),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Assigned Tasks'), findsOneWidget);
+    expect(find.text('Assign'), findsNothing);
+  });
+
+  test('SalesmanService.getRetailerOverview builds overview from API fallbacks',
+      () async {
+    final overview = await SalesmanService.getRetailerOverview(
+      fetchOverview: () async {
+        throw ApiException('Endpoint not found.', statusCode: 404);
+      },
+      fetchRetailers: () async => const [
+        SalesmanPortfolioItem(
+          retailerId: 2,
+          shopName: 'Rohit and sons',
+          mobile: '8178405377',
+          city: 'Delhi',
+          status: 'active',
+          creditLimit: 50000,
+          currentBalance: 12000,
+          overdueAmount: 3000,
+        ),
+      ],
+      fetchOrders: () async => const SalesmanOrdersPage(
+        orders: [
+          SalesmanApprovedOrder(
+            orderId: 501,
+            orderNumber: 'ORD-501',
+            retailerId: 2,
+            retailerName: 'Rohit and sons',
+            total: 15000,
+            orderStatus: 'Approved',
+          ),
+        ],
+      ),
+      fetchInvoices: () async => const InvoicesPage(
+        totalItems: 1,
+        invoices: [
+          InvoiceListItem(
+            id: 601,
+            invoiceNumber: 'INV-601',
+            customerName: 'Rohit and sons',
+            subtotal: 15000,
+            paymentStatus: 'Pending',
+          ),
+        ],
+      ),
+      fetchCollections: () async => const SalesmanCollectionsPage(
+        items: [
+          SalesmanCollectionItem(
+            orderId: 501,
+            invoiceId: 601,
+            invoiceNumber: 'INV-601',
+            retailerId: 2,
+            shopName: 'Rohit and sons',
+            dueAmount: 12000,
+            paymentStatus: 'Pending',
+          ),
+        ],
+      ),
+    );
+
+    expect(overview.mappedRetailers.length, 1);
+    expect(overview.selectedRetailer?.shopName, 'Rohit and sons');
+    expect(overview.creditLimit, 50000);
+    expect(overview.availableCredit, 38000);
+    expect(overview.orders.length, 1);
+    expect(overview.invoices.length, 1);
+    expect(overview.pendingPayments.length, 1);
+    expect(overview.resolvedPeriodOrdersCount, 1);
+    expect(overview.resolvedPeriodSalesAmount, 15000);
+  });
+
+  testWidgets(
+      'DSR Retailer Overview tab renders video-matched layout, SHOW options, and Filters panel',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SalesmanDsrTab(session: session),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Retailer\nOverview'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SALESMAN ESSENTIALS'), findsOneWidget);
+    expect(find.text('Retailer Business Overview'), findsOneWidget);
+    expect(find.text('SELECT MAPPED RETAILER'), findsOneWidget);
+    expect(find.text('Open retailer'), findsOneWidget);
+    expect(find.text('Clear selection'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              SalesmanRetailerOverviewSection(
+                session: session,
+                initialData: const SalesmanRetailerOverviewData(
+                  mappedRetailers: [
+                    SalesmanPortfolioItem(
+                      retailerId: 2,
+                      accountId: 9,
+                      distributorName: 'Savex2',
+                      shopName: 'Rohit and sons',
+                      mobile: '8178405377',
+                      city: 'Delhi',
+                      status: 'active',
+                      creditLimit: 250000,
+                      creditDuration: 15,
+                      currentBalance: 250000,
+                      overdueAmount: 120000,
+                    ),
+                  ],
+                  selectedRetailer: SalesmanPortfolioItem(
+                    retailerId: 2,
+                    accountId: 9,
+                    distributorName: 'Savex2',
+                    shopName: 'Rohit and sons',
+                    mobile: '8178405377',
+                    city: 'Delhi',
+                    status: 'active',
+                    creditLimit: 250000,
+                    creditDuration: 15,
+                    currentBalance: 250000,
+                    overdueAmount: 120000,
+                  ),
+                  creditLimit: 250000,
+                  currentBalance: 250000,
+                  overdueAmount: 120000,
+                  availableCredit: 0,
+                  totalOrders: 170,
+                  totalOrderValue: 5066367.45,
+                  totalInvoices: 75,
+                  totalPaid: 1308309.72,
+                  pendingPaymentsCount: 103,
+                  creditDurationDays: 15,
+                  orders: [
+                    SalesmanApprovedOrder(
+                      orderId: 501,
+                      orderNumber: 'ORD-501',
+                      retailerId: 2,
+                      retailerName: 'Rohit and sons',
+                      total: 15000,
+                    ),
+                  ],
+                  invoices: [
+                    InvoiceListItem(
+                      id: 601,
+                      invoiceNumber: 'INV-601',
+                      customerName: 'Rohit and sons',
+                      subtotal: 15000,
+                      paymentStatus: 'Pending',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 mapped retailer'), findsOneWidget);
+    expect(find.text('Retailer ID 2'), findsOneWidget);
+    expect(find.text('Account 9'), findsOneWidget);
+    expect(find.text('Savex2'), findsOneWidget);
+    expect(find.text('Total orders'), findsOneWidget);
+    expect(find.text('Total sales'), findsOneWidget);
+    expect(find.text('Total paid'), findsOneWidget);
+    expect(find.text('Outstanding'), findsOneWidget);
+    expect(find.text('CREDIT LIMIT'), findsOneWidget);
+    expect(find.text('AVAILABLE CREDIT'), findsOneWidget);
+    expect(find.text('CREDIT DURATION'), findsOneWidget);
+    expect(find.text('UTILISATION'), findsOneWidget);
+    expect(find.text('100.0%'), findsOneWidget);
+    expect(find.text('ORDERS IN PERIOD'), findsOneWidget);
+    expect(find.text('Period: All dates'), findsOneWidget);
+    // Default SHOW is "Overview only"
+    expect(find.text('Overview only'), findsWidgets);
+    expect(
+      find.text(
+        'Totals on this page are calculated from all matching records, not only the rows shown.',
+      ),
+      findsOneWidget,
+    );
+
+    // Expand Filters panel and verify presets & controls
+    await tester.scrollUntilVisible(
+      find.text('Filters'),
+      300,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Filters change the record lists and period totals below. Account totals above always show all time.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Last 7 days'), findsOneWidget);
+    expect(find.text('Last 30 days'), findsOneWidget);
+    expect(find.text('This month'), findsOneWidget);
+    expect(find.text('Last month'), findsOneWidget);
+    expect(find.text('Apply filters'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Close'),
+      300,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    // Switch SHOW dropdown to "All records" to reveal transaction rows
+    await tester.scrollUntilVisible(
+      find.text('SHOW'),
+      -300,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Overview only').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All records').last);
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Orders (1)'),
+      300,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Orders (1)'), findsOneWidget);
+    expect(find.text('Invoices (1)'), findsOneWidget);
+    expect(find.text('ORD-501'), findsOneWidget);
+    expect(find.text('INV-601'), findsOneWidget);
+  });
+
+  test(
+      'SalesmanRetailerOverviewData.fromResponse parses nested records and wrapped lists',
+      () {
+    final parsed = SalesmanRetailerOverviewData.fromResponse({
+      'success': true,
+      'data': {
+        'mapped_retailers': [
+          {
+            'retailer_id': 2,
+            'user_id': 9,
+            'shop_name': 'Rohit and sons',
+            'status': 'active',
+          },
+        ],
+        'records': {
+          'orders': {
+            'items': [
+              {
+                'order_id': 701,
+                'order_number': 'ORD-701',
+                'invoice_number': 'INV-701',
+                'retailer_id': 9,
+                'retailer_name': 'Rohit and sons',
+                'total_amount': 24000,
+                'paid_amount': 10000,
+                'due_amount': 14000,
+                'order_status': 'Approved',
+                'payment_status': 'Partial',
+              },
+            ],
+          },
+          'invoices': {
+            'rows': [
+              {
+                'id': 801,
+                'invoice_number': 'INV-701',
+                'retailer_id': 9,
+                'customer_name': 'Rohit and sons',
+                'subtotal': 24000,
+                'payment_status': 'Partial',
+              },
+            ],
+          },
+          'pending_and_overdue_payments': {
+            'list': [
+              {
+                'order_id': 701,
+                'invoice_id': 801,
+                'invoice_number': 'INV-701',
+                'retailer_id': 9,
+                'shop_name': 'Rohit and sons',
+                'total_amount': 24000,
+                'paid_amount': 10000,
+                'due_amount': 14000,
+                'payment_status': 'Partial',
+              },
+            ],
+          },
+          'payments_history': {
+            'records': [
+              {
+                'id': 901,
+                'amount': 10000,
+                'payment_mode': 'UPI',
+                'payment_date': '2026-12-10',
+                'invoice_number': 'INV-701',
+                'status': 'Paid',
+              },
+            ],
+          },
+          'collections_list': [
+            {
+              'order_id': 701,
+              'invoice_id': 801,
+              'invoice_number': 'INV-701',
+              'retailer_id': 9,
+              'shop_name': 'Rohit and sons',
+              'total_amount': 24000,
+              'paid_amount': 10000,
+              'due_amount': 14000,
+              'payment_status': 'Partial',
+            },
+          ],
+          'visits_history': [
+            {
+              'id': 11,
+              'retailer_id': 2,
+              'shop_name': 'Rohit and sons',
+              'purpose': 'payment',
+              'collection_amount': 10000,
+              'visited_at': '2026-12-10 11:00',
+            },
+          ],
+        },
+      },
+    });
+
+    expect(parsed.orders.length, 1);
+    expect(parsed.orders.first.orderNumber, 'ORD-701');
+    expect(parsed.invoices.length, 1);
+    expect(parsed.invoices.first.invoiceNumber, 'INV-701');
+    expect(parsed.pendingPayments.length, 1);
+    expect(parsed.pendingPayments.first.dueAmount, 14000);
+    expect(parsed.paymentHistory.length, 1);
+    expect(parsed.paymentHistory.first.amount, 10000);
+    expect(parsed.myCollections.length, 1);
+    expect(parsed.visitHistory.length, 1);
+  });
+
+  test(
+      'SalesmanService.getRetailerOverview hydrates empty overview lists via accountId and derives invoices',
+      () async {
+    final overview = await SalesmanService.getRetailerOverview(
+      fetchOverview: () async => {
+        'success': true,
+        'data': {
+          'mapped_retailers': [
+            {
+              'retailer_id': 2,
+              'account_id': 9,
+              'shop_name': 'Rohit & Sons',
+              'status': 'active',
+              'credit_limit': 100000,
+              'current_balance': 15000,
+            },
+          ],
+          'selected_retailer': {
+            'retailer_id': 2,
+            'account_id': 9,
+            'shop_name': 'Rohit & Sons',
+            'status': 'active',
+            'credit_limit': 100000,
+            'current_balance': 15000,
+          },
+          'total_orders': 1,
+          'total_invoices': 1,
+        },
+      },
+      fetchOrders: () async => const SalesmanOrdersPage(
+        orders: [
+          SalesmanApprovedOrder(
+            orderId: 502,
+            orderNumber: 'ORD-502',
+            invoiceNumber: 'INV-502',
+            retailerId: 9,
+            retailerName: 'Retailer #9',
+            total: 25000,
+            paidAmount: 10000,
+            dueAmount: 15000,
+            paymentStatus: 'Partial',
+          ),
+        ],
+      ),
+      fetchInvoices: () async => const InvoicesPage(),
+      fetchCollections: () async => const SalesmanCollectionsPage(
+        items: [
+          SalesmanCollectionItem(
+            orderId: 502,
+            invoiceId: 602,
+            invoiceNumber: 'INV-502',
+            retailerId: 9,
+            retailerName: 'Retailer #9',
+            totalAmount: 25000,
+            paidAmount: 10000,
+            dueAmount: 15000,
+            paymentStatus: 'Partial',
+          ),
+        ],
+      ),
+    );
+
+    expect(overview.orders.length, 1);
+    expect(overview.orders.first.orderNumber, 'ORD-502');
+    expect(overview.invoices.length, 1);
+    expect(overview.invoices.first.invoiceNumber, 'INV-502');
+    expect(overview.pendingPayments.length, 1);
+    expect(overview.pendingPayments.first.dueAmount, 15000);
+    expect(overview.paymentHistory.length, 1);
+    expect(overview.myCollections.length, 1);
+  });
+
+  test(
+      'SalesmanRetailerOverviewData.fromResponse parses v1/salesman/retailer-info sections, summary, credit, period and visit collections',
+      () {
+    final parsed = SalesmanRetailerOverviewData.fromResponse({
+      'success': true,
+      'data': {
+        'retailers': [
+          {
+            'id': 2,
+            'user_id': 9,
+            'shop_name': 'Rohit and sons',
+            'mobile': '8178405377',
+            'city': 'Delhi',
+            'status': 'active',
+            'credit_limit': '250000.00',
+            'credit_duration': 15,
+            'current_balance': '180662.82',
+          },
+        ],
+        'selected_retailer_id': 2,
+        'overview_scope': 'selected_retailer',
+        'retailer': {
+          'id': 2,
+          'user_id': 9,
+          'display_name': 'Rohit and sons',
+          'mobile': '8178405377',
+          'distributor_name': 'Savex2',
+        },
+        'credit': {
+          'credit_limit': 250000,
+          'credit_duration_days': 15,
+          'used_or_outstanding': 3758057.73,
+          'available_credit': 0,
+          'utilization_percent': 100,
+        },
+        'summary': {
+          'total_orders': 170,
+          'total_sales': 5066367.45,
+          'total_paid': 1308309.72,
+          'total_outstanding': 3758057.73,
+          'overdue_amount': 2389718.73,
+          'pending_payment_count': 103,
+          'invoice_count': 75,
+        },
+        'period': {
+          'label': 'Last 30 days',
+          'orders': {
+            'count': 17,
+            'amount': 278476,
+            'paid': 0,
+            'due': 278476,
+          },
+        },
+        // Top-level unfiltered arrays should be superseded by filtered `sections.*.rows`.
+        'orders': [
+          {'id': 1, 'total_amount': 100},
+          {'id': 2, 'total_amount': 200},
+        ],
+        'collections': [
+          {
+            'visit_id': 98,
+            'amount': 1500,
+            'payment_mode': 'cash',
+            'date': '2026-07-15 16:12:33',
+            'remarks': 'Done',
+          },
+        ],
+        'sections': {
+          'orders': {
+            'matched_rows': 17,
+            'page_count': 1,
+            'rows': [
+              {
+                'id': 977,
+                'order_id': 977,
+                'created_at': '2026-12-13 23:28:48',
+                'invoice_status': 'Draft',
+                'total_amount': 6499,
+                'paid_amount': 0,
+                'due_amount': 6499,
+                'payment_status_label': 'Pending',
+              },
+            ],
+          },
+          'invoices': {
+            'matched_rows': 1,
+            'page_count': 1,
+            'rows': [
+              {
+                'id': 521,
+                'order_id': 967,
+                'invoice_number': 'PO-20261201-8760',
+                'subtotal': '6999.00',
+                'payment_status': 'pending',
+                'created_at': '2026-12-01 18:13:18',
+              },
+            ],
+          },
+          'pending': {
+            'matched_rows': 1,
+            'page_count': 1,
+            'rows': [
+              {
+                'order_id': 892,
+                'invoice_number': 'INV-N-1234-00136',
+                'order_date': '2026-09-24 17:48:36',
+                'due_date': '2026-10-04',
+                'total_amount': 799.92,
+                'paid_amount': 0,
+                'due_amount': 799.92,
+                'payment_status': 'Requested',
+                'is_overdue': true,
+              },
+            ],
+          },
+          'payments': {
+            'matched_rows': 1,
+            'page_count': 1,
+            'rows': [
+              {
+                'order_id': 967,
+                'invoice_number': 'PO-20261201-8760',
+                'amount_paid': 0,
+                'payment_status': 'Pending',
+                'payment_method': 'Credit',
+                'payment_date': '2026-12-01 18:13:18',
+                'payment_done_by': 'retailer',
+              },
+            ],
+          },
+          'collections': {
+            'matched_rows': 1,
+            'page_count': 1,
+            'rows': [
+              {
+                'visit_id': 98,
+                'amount': 1500,
+                'payment_mode': 'cash',
+                'date': '2026-07-15 16:12:33',
+                'remarks': 'Done',
+              },
+            ],
+          },
+          'visits': {
+            'matched_rows': 1,
+            'page_count': 1,
+            'rows': [
+              {
+                'id': 98,
+                'retailer_id': 2,
+                'shop_name': 'Rohit and sons',
+                'visit_purpose': 'collection',
+                'collection_type': 'cash',
+                'amount': '1500.00',
+                'comments': 'Done',
+                'visit_date': '2026-07-15 16:12:33',
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(parsed.selectedRetailer?.retailerId, 2);
+    expect(parsed.selectedRetailer?.distributorName, 'Savex2');
+    expect(parsed.totalOrders, 170);
+    expect(parsed.totalInvoices, 75);
+    expect(parsed.totalOrderValue, 5066367.45);
+    expect(parsed.totalPaid, 1308309.72);
+    expect(parsed.currentBalance, 3758057.73);
+    expect(parsed.overdueAmount, 2389718.73);
+    expect(parsed.pendingPaymentsCount, 103);
+    expect(parsed.creditDurationDays, 15);
+    expect(parsed.resolvedCreditUtilisationPct, 100);
+    expect(parsed.resolvedPeriodOrdersCount, 17);
+    expect(parsed.resolvedPeriodSalesAmount, 278476);
+    expect(parsed.resolvedPeriodPaidAmount, 0);
+    expect(parsed.resolvedPeriodOutstandingAmount, 278476);
+    expect(parsed.orders.length, 1);
+    expect(parsed.orders.first.orderNumber, 'ORD-977');
+    expect(parsed.orders.first.orderStatus, 'Draft');
+    expect(parsed.invoices.length, 1);
+    expect(parsed.pendingPayments.length, 1);
+    expect(parsed.paymentHistory.length, 1);
+    expect(parsed.paymentHistory.first.status, 'Pending');
+    expect(parsed.myCollections.length, 1);
+    expect(parsed.myCollections.first.displayTitle, 'Visit #98');
+    expect(parsed.myCollections.first.paidAmount, 1500);
+    expect(parsed.myCollections.first.paymentMethod, 'cash');
+    expect(parsed.myCollections.first.isPaid, isTrue);
+    expect(parsed.visitHistory.length, 1);
+    expect(parsed.visitHistory.first.purposeLabel, 'Payment collection');
+    expect(parsed.visitHistory.first.remarks, 'Done');
+    expect(parsed.visitHistory.first.paymentMode, 'cash');
   });
 }

@@ -3,7 +3,8 @@ import 'dart:io';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:mappls_gl/mappls_gl.dart';
+// import 'package:mappls_gl/mappls_gl.dart'; // MAPPLS removed
+import '../../core/map_stub.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api_client.dart';

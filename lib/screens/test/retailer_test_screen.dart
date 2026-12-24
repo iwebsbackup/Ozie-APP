@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:mappls_gl/mappls_gl.dart' show LatLng;
+// import 'package:mappls_gl/mappls_gl.dart' show LatLng; // MAPPLS removed
+import '../../core/map_stub.dart' show LatLng;
 
 import '../../core/models.dart';
 import '../../core/router.dart';

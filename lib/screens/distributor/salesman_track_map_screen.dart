@@ -5,7 +5,8 @@ import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:mappls_gl/mappls_gl.dart';
+// import 'package:mappls_gl/mappls_gl.dart'; // MAPPLS removed
+import '../../core/map_stub.dart';
 
 import '../../core/api_client.dart';
 import '../../widgets/app_widgets.dart';

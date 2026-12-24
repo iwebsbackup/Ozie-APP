@@ -1,4 +1,5 @@
-import 'package:mappls_gl/mappls_gl.dart';
+// import 'package:mappls_gl/mappls_gl.dart'; // MAPPLS removed
+import '../../../core/map_stub.dart';
 
 double? _d(dynamic v) => v == null ? null : double.tryParse('$v');
 int _i(dynamic v) => v == null ? 0 : (int.tryParse('$v') ?? 0);

@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:mappls_gl/mappls_gl.dart';
+// import 'package:mappls_gl/mappls_gl.dart'; // MAPPLS removed
+import '../../core/map_stub.dart';
 
 import '../../widgets/app_widgets.dart';
 import 'salesman_models.dart';
